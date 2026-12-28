@@ -1,8 +1,9 @@
 import { Hono } from 'hono'
-import { serveStatic } from 'hono/bun' 
+import { serveStatic } from 'hono/bun'
 import { Redis } from '@upstash/redis'
 import { logger } from 'hono/logger'
-import { cors } from 'hono/cors' // FIX 1: Import CORS
+import { cors } from 'hono/cors'
+import { S3Client } from 'bun'
 
 const app = new Hono()
 
@@ -11,8 +12,17 @@ const redis = new Redis({
   token: process.env.UPSTASH_REDIS_REST_TOKEN!,
 })
 
+// Backblaze B2 S3-compatible client (zero extra dependencies via Bun's native S3Client)
+const b2 = new S3Client({
+  accessKeyId: process.env.B2_ACCESS_KEY_ID!,
+  secretAccessKey: process.env.B2_SECRET_ACCESS_KEY!,
+  bucket: process.env.B2_BUCKET_NAME!,
+  endpoint: process.env.B2_ENDPOINT!, // e.g. https://s3.us-west-004.backblazeb2.com
+  region: process.env.B2_REGION || 'us-west-004',
+})
+
 app.use(logger())
-app.use('/api/*', cors()) // FIX 1: Enable CORS to prevent 405 on OPTIONS preflight requests
+app.use('/api/*', cors())
 
 // Serve frontend
 app.get('/', async (c) => {
@@ -26,7 +36,6 @@ app.get('/api/projects', async (c) => {
   return c.json({ projects: projects || [] })
 })
 
-// FIX 2: Handle both POST and PUT methods just in case frontend uses PUT for updates
 const handleProjectSave = async (c: any) => {
   const body = await c.req.json()
   await redis.set('project-tracker:projects', body.projects)
@@ -40,261 +49,266 @@ app.get('/api/chat', async (c) => {
   const nodeId = c.req.query('nodeId')
   if (!nodeId) return c.json({ ok: false, error: 'Missing nodeId' }, 400)
 
-  const messages = await redis.lrange(`chat:${nodeId}`, 0, 100)
-  
-  const parsedMessages = messages.map(m => 
+  const messages = await redis.lrange(`chat:${nodeId}`, 0, 200)
+  const parsedMessages = messages.map((m) =>
     typeof m === 'string' ? JSON.parse(m) : m
   )
-  
+
   return c.json({ ok: true, messages: parsedMessages.reverse() })
 })
 
-// FIX 2: Handle both POST and PUT for chat
 const handleChatSave = async (c: any) => {
   const nodeId = c.req.query('nodeId')
   const body = await c.req.json()
 
-  if (!nodeId || !body.text) return c.json({ ok: false, error: 'Missing nodeId or text' }, 400)
+  if (!nodeId || !body.text) {
+    return c.json({ ok: false, error: 'Missing nodeId or text' }, 400)
+  }
 
-  const payload = JSON.stringify({
+  const msg: Record<string, any> = {
     text: body.text,
-    sender: body.sender || 'Anonymous', 
-    timestamp: Date.now()
-  })
+    sender: body.sender || 'Anonymous',
+    timestamp: Date.now(),
+  }
 
-  await redis.lpush(`chat:${nodeId}`, payload)
-  return c.json({ ok: true })
+  if (body.type === 'file' && body.fileId) {
+    msg.type = 'file'
+    msg.fileId = body.fileId
+    msg.fileName = body.fileName || 'Attachment'
+    msg.fileSize = body.fileSize || 0
+    msg.fileType = body.fileType || 'application/octet-stream'
+  }
+
+  await redis.lpush(`chat:${nodeId}`, JSON.stringify(msg))
+  return c.json({ ok: true, message: msg })
 }
 app.post('/api/chat', handleChatSave)
 app.put('/api/chat', handleChatSave)
 
 // --- Schedule API ---
 app.get('/api/schedule', async (c) => {
-  const projectId = c.req.query('projectId') || 'global';
-  const data = await redis.get(`schedule:${projectId}`);
-  return c.json({ content: data || "" });
-});
+  const projectId = c.req.query('projectId') || 'global'
+  const data = await redis.get(`schedule:${projectId}`)
+  return c.json({ content: data || '' })
+})
 
 const handleScheduleSave = async (c: any) => {
-  const projectId = c.req.query('projectId') || 'global';
-  const body = await c.req.json();
-  await redis.set(`schedule:${projectId}`, body.content);
-  return c.json({ ok: true });
-};
+  const projectId = c.req.query('projectId') || 'global'
+  const body = await c.req.json()
+  await redis.set(`schedule:${projectId}`, body.content)
+  return c.json({ ok: true })
+}
 app.post('/api/schedule', handleScheduleSave)
 app.put('/api/schedule', handleScheduleSave)
 
-// --- Google Drive Upload API ---
-interface GoogleDriveResponse {
-  id: string;
-  name: string;
-  webViewLink: string;
-}
-
+// --- Backblaze B2 File API ---
 interface FileMetadata {
-  fileId: string;
-  fileName: string;
-  link: string;
-  nodeId: string;
-  projectId: string;
-  timestamp: number;
+  fileId: string
+  key: string
+  fileName: string
+  fileSize: number
+  fileType: string
+  nodeId: string
+  projectId: string
+  timestamp: number
 }
 
-async function getGoogleAccessToken(): Promise<string> {
-  const serviceAccountEmail = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL!;
-  const serviceAccountKey = process.env.GOOGLE_SERVICE_ACCOUNT_KEY!;
-  const privateKeyId = process.env.GOOGLE_PRIVATE_KEY_ID!;
-
-  const header = {
-    alg: 'RS256',
-    typ: 'JWT',
-    kid: privateKeyId
-  };
-
-  const now = Math.floor(Date.now() / 1000);
-  const payload = {
-    iss: serviceAccountEmail,
-    scope: 'https://www.googleapis.com/auth/drive',
-    aud: 'https://oauth2.googleapis.com/token',
-    exp: now + 3600,
-    iat: now
-  };
-
-  const headerEncoded = Bun.base64.encode(JSON.stringify(header));
-  const payloadEncoded = Bun.base64.encode(JSON.stringify(payload));
-  const signature = await generateSignature(
-    `${headerEncoded}.${payloadEncoded}`,
-    serviceAccountKey
-  );
-
-  const jwt = `${headerEncoded}.${payloadEncoded}.${signature}`;
-
-  const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
-      assertion: jwt
-    })
-  });
-
-  const tokenData = await tokenResponse.json() as any;
-  if (!tokenData.access_token) {
-    throw new Error('Failed to get Google access token');
-  }
-
-  return tokenData.access_token;
+function sanitizeFileName(name: string): string {
+  return name.replace(/[^a-zA-Z0-9._-]/g, '_')
 }
 
-async function generateSignature(data: string, privateKey: string): Promise<string> {
-  const key = privateKey.replace(/\\n/g, '\n');
-  
-  const keyObject = await crypto.subtle.importKey(
-    'pkcs8',
-    Buffer.from(
-      key
-        .replace('-----BEGIN PRIVATE KEY-----', '')
-        .replace('-----END PRIVATE KEY-----', '')
-        .replace(/\n/g, ''),
-      'base64'
-    ),
-    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
-    false,
-    ['sign']
-  );
-
-  const signatureBuffer = await crypto.subtle.sign(
-    'RSASSA-PKCS1-v1_5',
-    keyObject,
-    Buffer.from(data)
-  );
-
-  return Bun.base64.encode(signatureBuffer).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
+function parseRedisList<T>(items: unknown[]): T[] {
+  return items.map((item) =>
+    typeof item === 'string' ? (JSON.parse(item) as T) : (item as T)
+  )
 }
 
-app.post('/api/upload', async (c) => {
+// 1. Generate a short-lived presigned PUT URL so the browser uploads directly to Backblaze B2
+app.post('/api/files/presign', async (c) => {
   try {
-    const formData = await c.req.formData();
-    const file = formData.get('file') as File;
-    const nodeId = formData.get('nodeId') as string;
-    const projectId = formData.get('projectId') as string;
+    const body = await c.req.json()
+    const { fileName, fileType, nodeId, projectId } = body
 
-    if (!file || !nodeId || !projectId) {
-      return c.json({ error: 'Missing required fields' }, 400);
+    if (!fileName || !nodeId || !projectId) {
+      return c.json({ ok: false, error: 'Missing fileName, nodeId, or projectId' }, 400)
     }
 
-    const accessToken = await getGoogleAccessToken();
-    const driveFolderId = process.env.GOOGLE_DRIVE_FOLDER_ID!;
+    const fileId = `f_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`
+    const safeName = sanitizeFileName(fileName)
+    const key = `projects/${sanitizeFileName(projectId)}/${sanitizeFileName(nodeId)}/${fileId}_${safeName}`
 
-    const fileName = `${projectId}_${nodeId}_${Date.now()}_${file.name}`;
-    const fileContent = await file.arrayBuffer();
-
-    const driveMetadata = {
-      name: fileName,
-      parents: [driveFolderId]
-    };
-
-    const boundary = '===============7330845974216740156==';
-    const body = new Uint8Array();
-
-    const textPart = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(driveMetadata)}\r\n--${boundary}\r\nContent-Type: ${file.type}\r\n\r\n`;
-    const endPart = `\r\n--${boundary}--`;
-
-    const textEncoder = new TextEncoder();
-    const parts = [
-      textEncoder.encode(textPart),
-      new Uint8Array(fileContent),
-      textEncoder.encode(endPart)
-    ];
-
-    const totalLength = parts.reduce((acc, part) => acc + part.length, 0);
-    const multipartBody = new Uint8Array(totalLength);
-    let offset = 0;
-    for (const part of parts) {
-      multipartBody.set(part, offset);
-      offset += part.length;
-    }
-
-    const uploadResponse = await fetch(
-      'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart',
-      {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${accessToken}`,
-          'Content-Type': `multipart/related; boundary="${boundary}"`
-        },
-        body: multipartBody
-      }
-    );
-
-    if (!uploadResponse.ok) {
-      const errorText = await uploadResponse.text();
-      console.error('Google Drive upload failed:', errorText);
-      return c.json({ error: 'Upload to Google Drive failed' }, 500);
-    }
-
-    const driveFile = await uploadResponse.json() as GoogleDriveResponse;
-
-    try {
-      await fetch(`https://www.googleapis.com/drive/v3/files/${driveFile.id}/permissions`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${accessToken}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          role: 'reader',
-          type: 'anyone'
-        })
-      });
-    } catch (e) {
-      console.error('Failed to set public permissions:', e);
-    }
-
-    const fileMetadata: FileMetadata = {
-      fileId: driveFile.id,
-      fileName: driveFile.name,
-      link: driveFile.webViewLink,
-      nodeId,
-      projectId,
-      timestamp: Date.now()
-    };
-
-    await redis.lpush(`files:${nodeId}`, JSON.stringify(fileMetadata));
+    // Signed locally (zero network round-trip)
+    // Do NOT pass `acl` because Backblaze B2 does not support object-level ACLs.
+    const uploadUrl = b2.file(key).presign({
+      method: 'PUT',
+      expiresIn: 900, // 15 minutes
+    })
 
     return c.json({
-      success: true,
-      fileId: driveFile.id,
-      fileName: driveFile.name,
-      link: driveFile.webViewLink,
-      embedLink: `https://drive.google.com/file/d/${driveFile.id}/preview`
-    });
-
+      ok: true,
+      fileId,
+      key,
+      uploadUrl,
+      fileType: fileType || 'application/octet-stream',
+    })
   } catch (error) {
-    console.error('Upload error:', error);
-    return c.json({ 
-      error: error instanceof Error ? error.message : 'Upload failed' 
-    }, 500);
+    console.error('Presign error:', error)
+    return c.json(
+      { ok: false, error: error instanceof Error ? error.message : 'Failed to create upload URL' },
+      500
+    )
   }
-});
+})
 
-// Get files for a node
+// 2. Confirm upload and persist metadata in Redis (plus post attachment message to chat)
+app.post('/api/files', async (c) => {
+  try {
+    const body = await c.req.json()
+    const { fileId, key, fileName, fileSize, fileType, nodeId, projectId, sender } = body
+
+    if (!fileId || !key || !fileName || !nodeId || !projectId) {
+      return c.json({ ok: false, error: 'Missing required file metadata' }, 400)
+    }
+
+    const metadata: FileMetadata = {
+      fileId,
+      key,
+      fileName,
+      fileSize: Number(fileSize) || 0,
+      fileType: fileType || 'application/octet-stream',
+      nodeId,
+      projectId,
+      timestamp: Date.now(),
+    }
+
+    const chatMessage = {
+      type: 'file',
+      fileId,
+      fileName,
+      fileSize: metadata.fileSize,
+      fileType: metadata.fileType,
+      text: fileName,
+      sender: sender || 'Anonymous',
+      timestamp: metadata.timestamp,
+    }
+
+    await Promise.all([
+      redis.lpush(`files:${nodeId}`, JSON.stringify(metadata)),
+      redis.lpush(`chat:${nodeId}`, JSON.stringify(chatMessage)),
+    ])
+
+    const url = b2.file(key).presign({ method: 'GET', expiresIn: 3600 })
+
+    return c.json({
+      ok: true,
+      file: { ...metadata, url },
+      message: chatMessage,
+    })
+  } catch (error) {
+    console.error('Save file metadata error:', error)
+    return c.json(
+      { ok: false, error: error instanceof Error ? error.message : 'Failed to save file metadata' },
+      500
+    )
+  }
+})
+
+// 3. List files for a branch/node with fresh presigned GET URLs
 app.get('/api/files/:nodeId', async (c) => {
-  const nodeId = c.req.param('nodeId');
-  if (!nodeId) return c.json({ ok: false }, 400);
+  const nodeId = c.req.param('nodeId')
+  if (!nodeId) return c.json({ ok: false, error: 'Missing nodeId' }, 400)
 
-  const files = await redis.lrange(`files:${nodeId}`, 0, 100);
-  const parsedFiles = files.map(f => 
-    typeof f === 'string' ? JSON.parse(f) : f
-  );
+  const rawFiles = await redis.lrange(`files:${nodeId}`, 0, 200)
+  const files = parseRedisList<FileMetadata>(rawFiles).reverse().map((f) => ({
+    ...f,
+    url: b2.file(f.key).presign({ method: 'GET', expiresIn: 3600 }),
+  }))
 
-  return c.json({ ok: true, files: parsedFiles.reverse() });
-});
+  return c.json({ ok: true, files })
+})
 
-// FIX 3: API Catch-All
-// If an API route gets hit with a bad method (like an unhandled DELETE) or doesn't exist,
-// this ensures the server sends back JSON instead of falling through to serveStatic,
-// which returns HTML and crashes the frontend with the `<!DOCTYPE...` error.
+// 4. Get a fresh presigned GET URL for a single file (never goes stale in chat history)
+app.get('/api/files/:nodeId/:fileId/url', async (c) => {
+  const nodeId = c.req.param('nodeId')
+  const fileId = c.req.param('fileId')
+
+  const rawFiles = await redis.lrange(`files:${nodeId}`, 0, 200)
+  const files = parseRedisList<FileMetadata>(rawFiles)
+  const target = files.find((f) => f.fileId === fileId)
+
+  if (!target) {
+    return c.json({ ok: false, error: 'File not found' }, 404)
+  }
+
+  const url = b2.file(target.key).presign({
+    method: 'GET',
+    expiresIn: 3600, // 1 hour
+  })
+
+  return c.json({
+    ok: true,
+    url,
+    fileName: target.fileName,
+    fileType: target.fileType,
+  })
+})
+
+// 5. Delete a file from Backblaze B2, Redis metadata, and its chat message
+app.delete('/api/files/:nodeId/:fileId', async (c) => {
+  try {
+    const nodeId = c.req.param('nodeId')
+    const fileId = c.req.param('fileId')
+
+    if (!nodeId || !fileId) {
+      return c.json({ ok: false, error: 'Missing nodeId or fileId' }, 400)
+    }
+
+    const rawFiles = await redis.lrange(`files:${nodeId}`, 0, -1)
+    const files = parseRedisList<FileMetadata>(rawFiles)
+    const target = files.find((f) => f.fileId === fileId)
+
+    if (!target) {
+      return c.json({ ok: false, error: 'File not found' }, 404)
+    }
+
+    // Delete object from Backblaze B2
+    await b2.file(target.key).delete()
+
+    // Remove matching entry from files:{nodeId}
+    const remainingFiles = files.filter((f) => f.fileId !== fileId)
+    await redis.del(`files:${nodeId}`)
+    if (remainingFiles.length > 0) {
+      await redis.rpush(
+        `files:${nodeId}`,
+        ...remainingFiles.map((f) => JSON.stringify(f))
+      )
+    }
+
+    // Remove matching file message from chat:{nodeId}
+    const rawMessages = await redis.lrange(`chat:${nodeId}`, 0, -1)
+    const messages = parseRedisList<Record<string, any>>(rawMessages)
+    const remainingMessages = messages.filter((m) => m.fileId !== fileId)
+    if (remainingMessages.length !== messages.length) {
+      await redis.del(`chat:${nodeId}`)
+      if (remainingMessages.length > 0) {
+        await redis.rpush(
+          `chat:${nodeId}`,
+          ...remainingMessages.map((m) => JSON.stringify(m))
+        )
+      }
+    }
+
+    return c.json({ ok: true, deletedFileId: fileId })
+  } catch (error) {
+    console.error('Delete file error:', error)
+    return c.json(
+      { ok: false, error: error instanceof Error ? error.message : 'Delete failed' },
+      500
+    )
+  }
+})
+
+// API Catch-All: ensure JSON errors instead of falling through to static HTML
 app.all('/api/*', (c) => {
   return c.json({ ok: false, error: 'API route or method not found' }, 405)
 })
