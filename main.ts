@@ -7,24 +7,68 @@ import { S3Client } from 'bun'
 
 const app = new Hono()
 
-const redis = new Redis({
-  url: process.env.UPSTASH_REDIS_REST_URL!,
-  token: process.env.UPSTASH_REDIS_REST_TOKEN!,
-})
+// Lazy Upstash Redis client so missing env vars don't crash the module at startup
+let _redis: Redis | null = null
+function getRedis(): Redis {
+  if (!_redis) {
+    const url = process.env.UPSTASH_REDIS_REST_URL?.trim()
+    const token = process.env.UPSTASH_REDIS_REST_TOKEN?.trim()
+    if (!url || !token) {
+      throw new Error(
+        'Missing UPSTASH_REDIS_REST_URL or UPSTASH_REDIS_REST_TOKEN environment variables'
+      )
+    }
+    _redis = new Redis({ url, token })
+  }
+  return _redis
+}
 
-// Backblaze B2 S3-compatible client (zero extra dependencies via Bun's native S3Client)
-const b2 = new S3Client({
-  accessKeyId: process.env.B2_ACCESS_KEY_ID!,
-  secretAccessKey: process.env.B2_SECRET_ACCESS_KEY!,
-  bucket: process.env.B2_BUCKET_NAME!,
-  endpoint: process.env.B2_ENDPOINT!, // e.g. https://s3.us-west-004.backblazeb2.com
-  region: process.env.B2_REGION || 'us-west-004',
-})
+// Lazy Backblaze B2 S3-compatible client (zero extra dependencies via Bun's native S3Client).
+// Initializing lazily ensures /api/projects, /api/schedule, and /api/chat still work
+// even if Backblaze B2 env vars are missing or misconfigured.
+let _b2: S3Client | null = null
+function getB2(): S3Client {
+  if (!_b2) {
+    const accessKeyId = process.env.B2_ACCESS_KEY_ID?.trim()
+    const secretAccessKey = process.env.B2_SECRET_ACCESS_KEY?.trim()
+    const bucket = process.env.B2_BUCKET_NAME?.trim()
+    let endpoint = process.env.B2_ENDPOINT?.trim()
+    const region = process.env.B2_REGION?.trim() || 'us-west-004'
+
+    if (!accessKeyId || !secretAccessKey || !bucket || !endpoint) {
+      throw new Error(
+        'Missing Backblaze B2 environment variables (B2_ACCESS_KEY_ID, B2_SECRET_ACCESS_KEY, B2_BUCKET_NAME, B2_ENDPOINT)'
+      )
+    }
+
+    if (!/^https?:\/\//i.test(endpoint)) {
+      endpoint = `https://${endpoint}`
+    }
+
+    _b2 = new S3Client({
+      accessKeyId,
+      secretAccessKey,
+      bucket,
+      endpoint,
+      region,
+    })
+  }
+  return _b2
+}
 
 app.use(logger())
 app.use('/api/*', cors())
 
-// Serve frontend
+// Global error handler: return structured JSON errors instead of opaque 500s
+app.onError((err, c) => {
+  console.error('API Error:', err)
+  return c.json(
+    { ok: false, error: err instanceof Error ? err.message : 'Internal Server Error' },
+    500
+  )
+})
+
+// Serve frontend (used in local Bun dev; Vercel serves public/ from its CDN)
 app.get('/', async (c) => {
   const html = await Bun.file('./public/index.html').text()
   return c.html(html)
@@ -32,13 +76,16 @@ app.get('/', async (c) => {
 
 // --- Project API ---
 app.get('/api/projects', async (c) => {
-  const projects = await redis.get('project-tracker:projects')
+  const projects = await getRedis().get('project-tracker:projects')
   return c.json({ projects: projects || [] })
 })
 
 const handleProjectSave = async (c: any) => {
   const body = await c.req.json()
-  await redis.set('project-tracker:projects', body.projects)
+  if (!Array.isArray(body?.projects)) {
+    return c.json({ ok: false, error: 'Missing or invalid projects array' }, 400)
+  }
+  await getRedis().set('project-tracker:projects', body.projects)
   return c.json({ ok: true })
 }
 app.post('/api/projects', handleProjectSave)
@@ -49,10 +96,8 @@ app.get('/api/chat', async (c) => {
   const nodeId = c.req.query('nodeId')
   if (!nodeId) return c.json({ ok: false, error: 'Missing nodeId' }, 400)
 
-  const messages = await redis.lrange(`chat:${nodeId}`, 0, 200)
-  const parsedMessages = messages.map((m) =>
-    typeof m === 'string' ? JSON.parse(m) : m
-  )
+  const messages = await getRedis().lrange(`chat:${nodeId}`, 0, 200)
+  const parsedMessages = parseRedisList<Record<string, any>>(messages)
 
   return c.json({ ok: true, messages: parsedMessages.reverse() })
 })
@@ -61,7 +106,7 @@ const handleChatSave = async (c: any) => {
   const nodeId = c.req.query('nodeId')
   const body = await c.req.json()
 
-  if (!nodeId || !body.text) {
+  if (!nodeId || !body?.text) {
     return c.json({ ok: false, error: 'Missing nodeId or text' }, 400)
   }
 
@@ -79,7 +124,7 @@ const handleChatSave = async (c: any) => {
     msg.fileType = body.fileType || 'application/octet-stream'
   }
 
-  await redis.lpush(`chat:${nodeId}`, JSON.stringify(msg))
+  await getRedis().lpush(`chat:${nodeId}`, JSON.stringify(msg))
   return c.json({ ok: true, message: msg })
 }
 app.post('/api/chat', handleChatSave)
@@ -88,14 +133,14 @@ app.put('/api/chat', handleChatSave)
 // --- Schedule API ---
 app.get('/api/schedule', async (c) => {
   const projectId = c.req.query('projectId') || 'global'
-  const data = await redis.get(`schedule:${projectId}`)
+  const data = await getRedis().get(`schedule:${projectId}`)
   return c.json({ content: data || '' })
 })
 
 const handleScheduleSave = async (c: any) => {
   const projectId = c.req.query('projectId') || 'global'
   const body = await c.req.json()
-  await redis.set(`schedule:${projectId}`, body.content)
+  await getRedis().set(`schedule:${projectId}`, body?.content ?? '')
   return c.json({ ok: true })
 }
 app.post('/api/schedule', handleScheduleSave)
@@ -118,9 +163,14 @@ function sanitizeFileName(name: string): string {
 }
 
 function parseRedisList<T>(items: unknown[]): T[] {
-  return items.map((item) =>
-    typeof item === 'string' ? (JSON.parse(item) as T) : (item as T)
-  )
+  return items.map((item) => {
+    if (typeof item !== 'string') return item as T
+    try {
+      return JSON.parse(item) as T
+    } catch {
+      return item as unknown as T
+    }
+  })
 }
 
 // 1. Generate a short-lived presigned PUT URL so the browser uploads directly to Backblaze B2
@@ -139,7 +189,7 @@ app.post('/api/files/presign', async (c) => {
 
     // Signed locally (zero network round-trip)
     // Do NOT pass `acl` because Backblaze B2 does not support object-level ACLs.
-    const uploadUrl = b2.file(key).presign({
+    const uploadUrl = getB2().file(key).presign({
       method: 'PUT',
       expiresIn: 900, // 15 minutes
     })
@@ -192,12 +242,13 @@ app.post('/api/files', async (c) => {
       timestamp: metadata.timestamp,
     }
 
+    const redis = getRedis()
     await Promise.all([
       redis.lpush(`files:${nodeId}`, JSON.stringify(metadata)),
       redis.lpush(`chat:${nodeId}`, JSON.stringify(chatMessage)),
     ])
 
-    const url = b2.file(key).presign({ method: 'GET', expiresIn: 3600 })
+    const url = getB2().file(key).presign({ method: 'GET', expiresIn: 3600 })
 
     return c.json({
       ok: true,
@@ -218,7 +269,8 @@ app.get('/api/files/:nodeId', async (c) => {
   const nodeId = c.req.param('nodeId')
   if (!nodeId) return c.json({ ok: false, error: 'Missing nodeId' }, 400)
 
-  const rawFiles = await redis.lrange(`files:${nodeId}`, 0, 200)
+  const rawFiles = await getRedis().lrange(`files:${nodeId}`, 0, 200)
+  const b2 = getB2()
   const files = parseRedisList<FileMetadata>(rawFiles).reverse().map((f) => ({
     ...f,
     url: b2.file(f.key).presign({ method: 'GET', expiresIn: 3600 }),
@@ -232,7 +284,7 @@ app.get('/api/files/:nodeId/:fileId/url', async (c) => {
   const nodeId = c.req.param('nodeId')
   const fileId = c.req.param('fileId')
 
-  const rawFiles = await redis.lrange(`files:${nodeId}`, 0, 200)
+  const rawFiles = await getRedis().lrange(`files:${nodeId}`, 0, 200)
   const files = parseRedisList<FileMetadata>(rawFiles)
   const target = files.find((f) => f.fileId === fileId)
 
@@ -240,7 +292,7 @@ app.get('/api/files/:nodeId/:fileId/url', async (c) => {
     return c.json({ ok: false, error: 'File not found' }, 404)
   }
 
-  const url = b2.file(target.key).presign({
+  const url = getB2().file(target.key).presign({
     method: 'GET',
     expiresIn: 3600, // 1 hour
   })
@@ -263,6 +315,7 @@ app.delete('/api/files/:nodeId/:fileId', async (c) => {
       return c.json({ ok: false, error: 'Missing nodeId or fileId' }, 400)
     }
 
+    const redis = getRedis()
     const rawFiles = await redis.lrange(`files:${nodeId}`, 0, -1)
     const files = parseRedisList<FileMetadata>(rawFiles)
     const target = files.find((f) => f.fileId === fileId)
@@ -272,7 +325,7 @@ app.delete('/api/files/:nodeId/:fileId', async (c) => {
     }
 
     // Delete object from Backblaze B2
-    await b2.file(target.key).delete()
+    await getB2().file(target.key).delete()
 
     // Remove matching entry from files:{nodeId}
     const remainingFiles = files.filter((f) => f.fileId !== fileId)
