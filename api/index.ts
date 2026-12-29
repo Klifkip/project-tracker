@@ -812,21 +812,6 @@ app.delete('/api/files/:nodeId/:fileId', async (c) => {
   return c.json({ ok: true, deletedFileId: fileId })
 })
 
-// --- Escalation Email Alert API ---
-app.post('/api/notify/escalate', async (c) => {
-  const body = await c.req.json().catch(() => ({}))
-  const projectName = String(body?.projectName || body?.projectId || 'Project').trim()
-  const actor = String(body?.actor || 'Team').trim()
-  const reason = String(body?.reason || '').trim()
-
-  const sent = await notifyEmail(
-    `[URGENT] Project Escalated — ${projectName}`,
-    `${actor} escalated ${projectName} for urgent review.${reason ? `\n\nNote: ${reason}` : ''}`
-  )
-
-  return c.json({ ok: true, emailed: sent })
-})
-
 // API Catch-All: ensure JSON errors instead of falling through to static HTML
 app.all('/api/*', (c) => {
   return c.json({ ok: false, error: 'API route or method not found' }, 405)
