@@ -194,22 +194,16 @@ function formatBytes(bytes: number): string {
 function formatScheduleForEmail(rawContent: string): string {
   try {
     const parsed = JSON.parse(rawContent)
-    if (parsed && typeof parsed === 'object' && ('info' in parsed || 'schedule' in parsed)) {
-      const info = (parsed.info || {}) as Record<string, string>
-      const lines: string[] = []
-      if (info.jobNumber) lines.push(`Job #: ${info.jobNumber}`)
-      if (info.customerName) lines.push(`Customer: ${info.customerName}`)
-      if (info.stockLength) lines.push(`Stock Length: ${info.stockLength}`)
-      if (info.spec) lines.push(`Grade / Spec: ${info.spec}`)
-      if (info.drawingRef) lines.push(`Drawing Ref: ${info.drawingRef}`)
-      if (info.notes) lines.push(`Notes: ${info.notes}`)
+    if (parsed && typeof parsed === 'object' && ('schedule' in parsed || 'projectInfo' in parsed)) {
+      const parts: string[] = []
       const sched = String(parsed.schedule || '').trim()
-      if (sched) {
-        if (lines.length > 0) lines.push('')
-        lines.push('Submittal Schedule:')
-        lines.push(sched)
-      }
-      return lines.join('
+      const info = String(parsed.projectInfo || '').trim()
+      if (sched) parts.push(`Submittal Schedule:
+${sched}`)
+      if (info) parts.push(`Project Info:
+${info}`)
+      return parts.join('
+
 ')
     }
   } catch {
@@ -219,9 +213,7 @@ function formatScheduleForEmail(rawContent: string): string {
 }
 
 function hasMeaningfulScheduleData(rawContent: string): boolean {
-  const trimmed = rawContent.trim()
-  if (!trimmed) return false
-  return formatScheduleForEmail(trimmed).trim().length > 0
+  return formatScheduleForEmail(rawContent).trim().length > 0
 }
 
 async function notifyEmail(subject: string, text: string): Promise<boolean> {
@@ -520,7 +512,7 @@ const handleScheduleSave = async (c: any) => {
     const preview = nextSummary.length > 1000 ? `${nextSummary.slice(0, 1000)}...` : nextSummary
     await notifyEmail(
       `[Project Tracker] Schedule / Info Updated — ${label}`,
-      `${actor} updated project info / submittal schedule for ${label}.
+      `${actor} updated submittal schedule / project info for ${label}.
 
 ${preview}`
     )
