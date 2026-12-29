@@ -1062,7 +1062,7 @@
                 <span>Send Notification</span>
             </div>
             <div id="notify-row">
-                <input id="notify-message-input" type="text" placeholder="Type note to email..." onkeypress="if(event.key==='Enter') sendCustomNotification()" />
+                <input id="notify-message-input" type="text" autocomplete="off" placeholder="Type message..." onkeypress="if(event.key==='Enter') sendCustomNotification()" />
                 <button id="btn-send-notify" onclick="sendCustomNotification()">Send</button>
             </div>
         </div>
