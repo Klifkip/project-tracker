@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <title>Project Tree & Submission Tracker</title>
+    <link rel="preconnect" href="https://s3.us-west-004.backblazeb2.com" crossorigin>
     <script src="https://d3js.org/d3.v7.min.js"></script>
     <style>
         :root {
@@ -789,7 +790,7 @@
         </div>
         <div id="chat-input">
             <select id="chat-sender" title="Select who is sending this message" onchange="onSenderChange()"></select>
-            <input type="file" id="chat-file" style="display: none;" />
+            <input type="file" id="chat-file" multiple style="display: none;" />
             <label id="btn-attach-label" for="chat-file" title="Attach file">
                 <svg viewBox="0 0 24 24" width="21" height="21" stroke="currentColor" stroke-width="2" fill="none"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path></svg>
             </label>
@@ -1291,87 +1292,325 @@ async function sendMsg() {
     }
 }
 
-// Direct PUT to Backblaze B2 with live upload progress
-function uploadToPresignedUrl(uploadUrl, file, onProgress) {
+// --- UPLOAD PERFORMANCE & SOUND NOTIFICATION ---
+const MULTIPART_THRESHOLD = 10 * 1024 * 1024; // 10 MB: use parallel chunks above this
+const MULTIPART_CHUNK_SIZE = 6 * 1024 * 1024; // 6 MB chunks (S3/B2 minimum is 5 MB)
+const MULTIPART_CONCURRENCY = 5;              // Parallel chunk uploads per file
+const MAX_PARALLEL_FILES = 2;                 // Parallel files when multiple selected
+const MAX_PART_RETRIES = 3;
+
+let audioCtx = null;
+
+function unlockAudio() {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return;
+    if (!audioCtx) audioCtx = new AudioContextClass();
+    if (audioCtx.state === "suspended") {
+        audioCtx.resume().catch(() => {});
+    }
+}
+
+function playUploadCompleteSound() {
+    try {
+        unlockAudio();
+        if (!audioCtx) return;
+
+        const now = audioCtx.currentTime;
+        // Soft rising two-note chime (C6 -> E6)
+        [1046.5, 1318.5].forEach((freq, i) => {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = "sine";
+            osc.frequency.setValueAtTime(freq, now + i * 0.11);
+
+            gain.gain.setValueAtTime(0.0001, now + i * 0.11);
+            gain.gain.exponentialRampToValueAtTime(0.18, now + i * 0.11 + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.11 + 0.32);
+
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start(now + i * 0.11);
+            osc.stop(now + i * 0.11 + 0.35);
+        });
+
+        // Subtle haptic feedback on supported mobile devices
+        if (navigator.vibrate) navigator.vibrate(60);
+    } catch (e) {
+        console.warn("Audio notification skipped:", e);
+    }
+}
+
+// Unlock audio on user tap of attach button so browsers allow the completion chime
+const attachLabelEl = document.getElementById("btn-attach-label");
+if (attachLabelEl) {
+    attachLabelEl.addEventListener("click", unlockAudio);
+}
+
+function formatUploadMetrics(loadedBytes, totalBytes, startTime) {
+    const pct = totalBytes > 0 ? Math.min(100, Math.round((loadedBytes / totalBytes) * 100)) : 0;
+    const elapsedSec = Math.max((Date.now() - startTime) / 1000, 0.15);
+    const bytesPerSec = loadedBytes / elapsedSec;
+    const mbPerSec = (bytesPerSec / (1024 * 1024)).toFixed(1);
+    const remainingSec = bytesPerSec > 0 ? Math.max(0, Math.ceil((totalBytes - loadedBytes) / bytesPerSec)) : 0;
+    const etaText = remainingSec > 0 && pct < 100 ? `, ~${remainingSec}s left` : "";
+    return { pct, mbPerSec, etaText };
+}
+
+function xhrPut(url, body, contentType, onProgress, expectEtag = false) {
     return new Promise((resolve, reject) => {
         const xhr = new XMLHttpRequest();
-        xhr.open("PUT", uploadUrl, true);
-        if (file.type) {
-            xhr.setRequestHeader("Content-Type", file.type);
+        xhr.open("PUT", url, true);
+        if (contentType) {
+            xhr.setRequestHeader("Content-Type", contentType);
         }
         xhr.upload.onprogress = (evt) => {
             if (evt.lengthComputable && onProgress) {
-                onProgress(Math.round((evt.loaded / evt.total) * 100));
+                onProgress(evt.loaded, evt.total);
             }
         };
         xhr.onload = () => {
-            if (xhr.status >= 200 && xhr.status < 300) resolve();
-            else reject(new Error(`B2 upload failed (${xhr.status})`));
+            if (xhr.status >= 200 && xhr.status < 300) {
+                if (expectEtag) {
+                    const etag = xhr.getResponseHeader("ETag") || xhr.getResponseHeader("etag");
+                    if (!etag) {
+                        reject(new Error('Missing ETag header from B2. Add "exposeHeaders": ["ETag"] to your B2 bucket CORS rule.'));
+                        return;
+                    }
+                    resolve(etag);
+                } else {
+                    resolve();
+                }
+            } else {
+                reject(new Error(`B2 upload failed (${xhr.status})`));
+            }
         };
         xhr.onerror = () => reject(new Error("Network error during direct B2 upload (check bucket CORS)"));
-        xhr.send(file);
+        xhr.send(body);
     });
 }
 
+async function uploadSingleFileDirect(file, targetNodeId, projectId, onBytes) {
+    const fileType = file.type || "application/octet-stream";
+    const presignRes = await fetch("/api/files/presign", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+            fileName: file.name,
+            fileType,
+            nodeId: targetNodeId,
+            projectId
+        })
+    });
+    const presignData = await presignRes.json();
+    if (!presignRes.ok || !presignData.ok) {
+        throw new Error(presignData.error || "Failed to get upload URL");
+    }
+
+    await xhrPut(
+        presignData.uploadUrl,
+        file,
+        file.type || "",
+        (loaded) => onBytes(loaded),
+        false
+    );
+    onBytes(file.size);
+
+    return {
+        fileId: presignData.fileId,
+        key: presignData.key,
+        fileType
+    };
+}
+
+async function uploadMultipartFileDirect(file, targetNodeId, projectId, onBytes) {
+    const fileType = file.type || "application/octet-stream";
+    const initRes = await fetch("/api/files/multipart/init", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+            fileName: file.name,
+            fileType,
+            nodeId: targetNodeId,
+            projectId
+        })
+    });
+    const initData = await initRes.json();
+    if (!initRes.ok || !initData.ok) {
+        throw new Error(initData.error || "Failed to start multipart upload");
+    }
+
+    const { fileId, key, uploadId } = initData;
+    const totalParts = Math.ceil(file.size / MULTIPART_CHUNK_SIZE);
+    const partNumbers = Array.from({ length: totalParts }, (_, i) => i + 1);
+    const partLoaded = new Array(totalParts).fill(0);
+    const reportProgress = () => {
+        const sum = partLoaded.reduce((a, b) => a + b, 0);
+        onBytes(Math.min(sum, file.size));
+    };
+
+    try {
+        const signRes = await fetch("/api/files/multipart/sign-parts", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ key, uploadId, partNumbers })
+        });
+        const signData = await signRes.json();
+        if (!signRes.ok || !signData.ok) {
+            throw new Error(signData.error || "Failed to sign upload parts");
+        }
+
+        const queue = [...signData.urls];
+        const uploadedParts = [];
+
+        async function uploadWorker() {
+            while (queue.length > 0) {
+                const item = queue.shift();
+                const idx = item.partNumber - 1;
+                const start = idx * MULTIPART_CHUNK_SIZE;
+                const end = Math.min(start + MULTIPART_CHUNK_SIZE, file.size);
+                const chunk = file.slice(start, end);
+
+                let attempt = 0;
+                let etag = null;
+                while (attempt < MAX_PART_RETRIES) {
+                    try {
+                        etag = await xhrPut(
+                            item.url,
+                            chunk,
+                            "",
+                            (loaded) => {
+                                partLoaded[idx] = loaded;
+                                reportProgress();
+                            },
+                            true
+                        );
+                        break;
+                    } catch (err) {
+                        attempt++;
+                        partLoaded[idx] = 0;
+                        reportProgress();
+                        // Don't retry permanent CORS/header config errors
+                        if (String(err.message).includes("ETag") || attempt >= MAX_PART_RETRIES) {
+                            throw err;
+                        }
+                        await new Promise((r) => setTimeout(r, 500 * Math.pow(2, attempt - 1)));
+                    }
+                }
+
+                partLoaded[idx] = chunk.size;
+                reportProgress();
+                uploadedParts.push({ partNumber: item.partNumber, etag });
+            }
+        }
+
+        const workerCount = Math.min(MULTIPART_CONCURRENCY, queue.length);
+        await Promise.all(Array.from({ length: workerCount }, () => uploadWorker()));
+
+        const completeRes = await fetch("/api/files/multipart/complete", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ key, uploadId, parts: uploadedParts })
+        });
+        const completeData = await completeRes.json();
+        if (!completeRes.ok || !completeData.ok) {
+            throw new Error(completeData.error || "Failed to finalize multipart upload");
+        }
+
+        return { fileId, key, fileType };
+    } catch (err) {
+        // Best-effort cleanup of incomplete multipart upload on Backblaze B2
+        fetch("/api/files/multipart/abort", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ key, uploadId })
+        }).catch(() => {});
+        throw err;
+    }
+}
+
 document.getElementById("chat-file").onchange = async (e) => {
-    const file = e.target.files[0];
-    if (!file || !currentNodeId || !activeRootId) return;
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0 || !currentNodeId || !activeRootId) return;
+
+    unlockAudio();
 
     const sender = getCurrentSender();
     writeSenderToCache(sender);
     const targetNodeId = currentNodeId;
+    const targetProjectId = activeRootId;
     const progressWrap = document.getElementById("upload-progress-wrap");
     const progressLabel = document.getElementById("upload-progress-label");
     const progressFill = document.getElementById("upload-progress-fill");
 
+    const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
+    const loadedByFile = new Array(files.length).fill(0);
+    const startTime = Date.now();
+    let completedCount = 0;
+
+    const updateProgressUI = (activeName) => {
+        const totalLoaded = loadedByFile.reduce((sum, b) => sum + b, 0);
+        const { pct, mbPerSec, etaText } = formatUploadMetrics(totalLoaded, totalBytes, startTime);
+        const prefix = files.length > 1
+            ? `Uploading ${files.length} files (${completedCount}/${files.length} done)`
+            : `Uploading ${activeName}`;
+        progressLabel.innerText = `${prefix} — ${pct}% (${mbPerSec} MB/s${etaText})`;
+        progressFill.style.width = `${pct}%`;
+    };
+
     progressWrap.style.display = "block";
-    progressLabel.innerText = `Preparing ${file.name}...`;
+    progressLabel.innerText = files.length > 1
+        ? `Preparing ${files.length} files...`
+        : `Preparing ${files[0].name}...`;
     progressFill.style.width = "0%";
 
     try {
-        const presignRes = await fetch("/api/files/presign", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                fileName: file.name,
-                fileType: file.type || "application/octet-stream",
-                nodeId: targetNodeId,
-                projectId: activeRootId
-            })
-        });
-        const presignData = await presignRes.json();
-        if (!presignRes.ok || !presignData.ok) {
-            throw new Error(presignData.error || "Failed to get upload URL");
-        }
+        const queue = files.map((file, idx) => ({ file, idx }));
+        const uploadFileTask = async () => {
+            while (queue.length > 0) {
+                const { file, idx } = queue.shift();
+                const onBytes = (bytes) => {
+                    loadedByFile[idx] = Math.min(bytes, file.size);
+                    updateProgressUI(file.name);
+                };
 
-        await uploadToPresignedUrl(presignData.uploadUrl, file, (pct) => {
-            progressLabel.innerText = `Uploading ${file.name}... ${pct}%`;
-            progressFill.style.width = `${pct}%`;
-        });
+                const uploaded = file.size >= MULTIPART_THRESHOLD
+                    ? await uploadMultipartFileDirect(file, targetNodeId, targetProjectId, onBytes)
+                    : await uploadSingleFileDirect(file, targetNodeId, targetProjectId, onBytes);
 
-        const saveRes = await fetch("/api/files", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                fileId: presignData.fileId,
-                key: presignData.key,
-                fileName: file.name,
-                fileSize: file.size,
-                fileType: file.type || "application/octet-stream",
-                nodeId: targetNodeId,
-                projectId: activeRootId,
-                sender
-            })
-        });
-        const saveData = await saveRes.json();
-        if (!saveRes.ok || !saveData.ok) {
-            throw new Error(saveData.error || "Failed to save file metadata");
-        }
+                const saveRes = await fetch("/api/files", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        fileId: uploaded.fileId,
+                        key: uploaded.key,
+                        fileName: file.name,
+                        fileSize: file.size,
+                        fileType: uploaded.fileType,
+                        nodeId: targetNodeId,
+                        projectId: targetProjectId,
+                        sender
+                    })
+                });
+                const saveData = await saveRes.json();
+                if (!saveRes.ok || !saveData.ok) {
+                    throw new Error(saveData.error || "Failed to save file metadata");
+                }
 
-        if (currentNodeId === targetNodeId) {
-            appendMessageToUI(saveData.message);
-        }
-        showToast("Upload complete!");
+                completedCount++;
+                loadedByFile[idx] = file.size;
+                updateProgressUI(file.name);
+
+                if (currentNodeId === targetNodeId) {
+                    appendMessageToUI(saveData.message);
+                }
+            }
+        };
+
+        const workers = Math.min(MAX_PARALLEL_FILES, queue.length);
+        await Promise.all(Array.from({ length: workers }, () => uploadFileTask()));
+
+        playUploadCompleteSound();
+        showToast(files.length > 1 ? `${files.length} uploads complete!` : "Upload complete!");
     } catch (err) {
         console.error("Upload process failed:", err);
         showToast(err.message || "Upload error");
