@@ -292,8 +292,75 @@
             border: 1px solid rgba(255, 255, 255, 0.65);
             transition: width 0.2s ease, opacity 0.2s ease;
         }
-        #floating-schedule.collapsed #schedule-content {
+        #floating-schedule.collapsed #schedule-body {
             display: none;
+        }
+        #schedule-body {
+            display: flex;
+            flex-direction: column;
+            max-height: 72vh;
+            overflow-y: auto;
+        }
+        .schedule-section-label {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px 12px 2px;
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.6px;
+            text-transform: uppercase;
+            color: #475569;
+        }
+        .schedule-date-hint {
+            font-size: 9.5px;
+            font-weight: 600;
+            color: #64748b;
+            background: rgba(148, 163, 184, 0.18);
+            padding: 1px 6px;
+            border-radius: 6px;
+            letter-spacing: 0.3px;
+        }
+        #project-info-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 6px 8px;
+            padding: 6px 10px 10px;
+        }
+        .info-field {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+            min-width: 0;
+        }
+        .info-field.full {
+            grid-column: 1 / -1;
+        }
+        .info-field label {
+            font-size: 9.5px;
+            font-weight: 700;
+            color: #64748b;
+            padding-left: 2px;
+        }
+        .info-field input {
+            width: 100%;
+            border: none;
+            outline: none;
+            border-radius: 8px;
+            padding: 6px 8px;
+            font-size: 12px;
+            color: #1e293b;
+            background: var(--neu-surface);
+            box-shadow: inset 2px 2px 5px var(--neu-shadow-dark), inset -2px -2px 5px var(--neu-shadow-light);
+        }
+        .info-field input::placeholder {
+            color: #94a3b8;
+        }
+        .schedule-divider {
+            height: 1px;
+            margin: 0 10px;
+            background: rgba(148, 163, 184, 0.38);
+            border: none;
         }
         #floating-schedule.collapsed {
             width: auto;
@@ -352,8 +419,8 @@
             font-size: 13px;
             line-height: 1.55;
             color: #1e293b;
-            min-height: 105px;
-            max-height: 360px;
+            min-height: 92px;
+            max-height: 220px;
             overflow-y: auto;
             outline: none;
             white-space: pre-wrap;
@@ -362,9 +429,10 @@
             box-shadow: inset 3px 3px 7px var(--neu-shadow-dark), inset -3px -3px 7px var(--neu-shadow-light);
         }
         #schedule-content:empty::before {
-            content: "Tap to add submission schedule notes...";
+            content: "MM/DD/YYYY — Submittal description\Ae.g. 01/19/2026 — Foundation Footings";
             color: #94a3b8;
             pointer-events: none;
+            white-space: pre-wrap;
         }
 
         /* --- CONTEXT MENU --- */
@@ -866,9 +934,15 @@
                 min-width: 155px;
                 max-width: calc(100vw - 24px);
             }
+            #schedule-body {
+                max-height: 58dvh;
+            }
+            .info-field input {
+                font-size: 14px;
+            }
             #schedule-content {
-                min-height: 76px;
-                max-height: 28dvh;
+                min-height: 72px;
+                max-height: 22dvh;
                 font-size: 14px;
             }
 
@@ -918,6 +992,20 @@
                 font-size: 15px;
             }
         }
+
+        #btn-escalate-project {
+            margin: 0 14px 12px;
+            border: 1px solid rgba(217, 48, 37, 0.45);
+            background: rgba(217, 48, 37, 0.14);
+            color: #fecaca;
+            border-radius: 10px;
+            padding: 8px 10px;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.15s ease;
+        }
+        #btn-escalate-project:hover { background: rgba(217, 48, 37, 0.28); }
     </style>
 </head>
 <body>
@@ -936,6 +1024,7 @@
         <span>Active Role</span>
         <span id="sidebar-role-value">TL</span>
     </div>
+    <button id="btn-escalate-project" onclick="escalateActiveProject()" title="Email escalation alert for active project">🚨 Escalate Project</button>
     <div id="project-list"></div>
     <button id="btn-add-project">+ New Project</button>
 </div>
@@ -949,13 +1038,49 @@
 
     <div id="floating-schedule">
         <div id="schedule-header">
-            <span id="schedule-header-title">SUBMISSION SCHEDULE</span>
+            <span id="schedule-header-title">PROJECT INFO &amp; SCHEDULE</span>
             <div class="schedule-controls">
                 <button id="btn-toggle-schedule" onclick="event.stopPropagation(); toggleScheduleCollapse();" title="Minimize / Expand">−</button>
                 <span style="opacity:0.5; flex-shrink:0;">⠿</span>
             </div>
         </div>
-        <div id="schedule-content" contenteditable="true" onblur="saveSchedule()"></div>
+        <div id="schedule-body">
+            <div class="schedule-section-label">
+                <span>Project Info</span>
+            </div>
+            <div id="project-info-grid">
+                <div class="info-field">
+                    <label for="info-job-number">Job #</label>
+                    <input id="info-job-number" type="text" placeholder="e.g. JOB-1042" onblur="saveSchedule()" />
+                </div>
+                <div class="info-field">
+                    <label for="info-stock-length">Stock Length</label>
+                    <input id="info-stock-length" type="text" placeholder="e.g. 40 ft" onblur="saveSchedule()" />
+                </div>
+                <div class="info-field full">
+                    <label for="info-customer">Customer Name</label>
+                    <input id="info-customer" type="text" placeholder="Enter customer name" onblur="saveSchedule()" />
+                </div>
+                <div class="info-field">
+                    <label for="info-spec">Grade / Spec</label>
+                    <input id="info-spec" type="text" placeholder="e.g. A615 Gr 60" onblur="saveSchedule()" />
+                </div>
+                <div class="info-field">
+                    <label for="info-drawing-ref">Drawing Ref</label>
+                    <input id="info-drawing-ref" type="text" placeholder="e.g. S-101 Rev 2" onblur="saveSchedule()" />
+                </div>
+                <div class="info-field full">
+                    <label for="info-notes">Notes</label>
+                    <input id="info-notes" type="text" placeholder="Delivery / site notes..." onblur="saveSchedule()" />
+                </div>
+            </div>
+            <div class="schedule-divider"></div>
+            <div class="schedule-section-label">
+                <span>Submittal Schedule</span>
+                <span class="schedule-date-hint">MM/DD/YYYY</span>
+            </div>
+            <div id="schedule-content" contenteditable="true" onblur="saveSchedule()"></div>
+        </div>
     </div>
 
     <div id="tree-container"></div>
@@ -1288,12 +1413,58 @@ function updateScheduleHeader() {
     const mobileTitle = document.getElementById("mobile-project-title");
     const rootName = getActiveRootName();
     if (titleEl) {
-        titleEl.textContent = rootName ? `SCHEDULE — ${rootName}` : "SUBMISSION SCHEDULE";
+        titleEl.textContent = rootName ? `INFO & SCHEDULE — ${rootName}` : "PROJECT INFO & SCHEDULE";
     }
     if (mobileTitle) {
         mobileTitle.textContent = rootName || "Projects";
     }
 }
+
+function setProjectInfoFields(info = {}) {
+    const map = {
+        "info-job-number": info.jobNumber || "",
+        "info-stock-length": info.stockLength || "",
+        "info-customer": info.customerName || "",
+        "info-spec": info.spec || "",
+        "info-drawing-ref": info.drawingRef || "",
+        "info-notes": info.notes || "",
+    };
+    Object.entries(map).forEach(([id, val]) => {
+        const el = document.getElementById(id);
+        if (el) el.value = val;
+    });
+}
+
+function getProjectInfoFields() {
+    const read = (id) => (document.getElementById(id)?.value || "").trim();
+    return {
+        jobNumber: read("info-job-number"),
+        stockLength: read("info-stock-length"),
+        customerName: read("info-customer"),
+        spec: read("info-spec"),
+        drawingRef: read("info-drawing-ref"),
+        notes: read("info-notes"),
+    };
+}
+
+function parseSchedulePayload(raw) {
+    if (raw && typeof raw === "object") {
+        return { info: raw.info || {}, schedule: String(raw.schedule || "") };
+    }
+    const str = String(raw || "");
+    if (!str.trim()) return { info: {}, schedule: "" };
+    try {
+        const parsed = JSON.parse(str);
+        if (parsed && typeof parsed === "object" && ("info" in parsed || "schedule" in parsed)) {
+            return { info: parsed.info || {}, schedule: String(parsed.schedule || "") };
+        }
+    } catch {
+        // Legacy plain-text schedule stored in Redis
+    }
+    return { info: {}, schedule: str };
+}
+
+let lastSavedSchedulePayload = "";
 
 async function loadSchedule() {
     updateScheduleHeader();
@@ -1304,27 +1475,40 @@ async function loadSchedule() {
         if (!res.ok) throw new Error("Schedule load failed");
         const data = await res.json();
         if (activeRootId !== requestedRootId) return;
-        document.getElementById("schedule-content").innerText = data.content || "";
+        const parsed = parseSchedulePayload(data.content);
+        setProjectInfoFields(parsed.info);
+        document.getElementById("schedule-content").innerText = parsed.schedule;
+        lastSavedSchedulePayload = JSON.stringify({ info: getProjectInfoFields(), schedule: parsed.schedule });
     } catch (e) {
         if (activeRootId === requestedRootId) {
+            setProjectInfoFields({});
             document.getElementById("schedule-content").innerText = "";
+            lastSavedSchedulePayload = "";
         }
     }
 }
 
 async function saveSchedule() {
     if (!activeRootId) return;
-    const content = document.getElementById("schedule-content").innerText;
+    const info = getProjectInfoFields();
+    const schedule = document.getElementById("schedule-content").innerText;
+    const content = JSON.stringify({ info, schedule });
+    if (content === lastSavedSchedulePayload) return;
     try {
         const res = await fetch(`/api/schedule?projectId=${encodeURIComponent(activeRootId)}`, {
             method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ content })
+            body: JSON.stringify({
+                content,
+                actor: getCurrentSender(),
+                projectName: getActiveRootName()
+            })
         });
         if (!res.ok) throw new Error("Schedule save failed");
-        showToast("Schedule updated");
+        lastSavedSchedulePayload = content;
+        showToast("Project info & schedule saved");
     } catch (e) {
         console.error(e);
-        showToast("Failed to save schedule");
+        showToast("Failed to save project info & schedule");
     }
 }
 
@@ -2333,6 +2517,31 @@ window.addEventListener("resize", () => {
 window.addEventListener("orientationchange", () => {
     setTimeout(clampSchedulePosition, 120);
 });
+
+async function escalateActiveProject() {
+    const projectName = getActiveRootName() || "Project";
+    const reason = window.prompt(`Escalate "${projectName}" — optional note for email alert:`, "");
+    if (reason === null) return;
+
+    try {
+        const res = await fetch("/api/notify/escalate", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                projectId: activeRootId || "project",
+                projectName,
+                actor: getCurrentSender(),
+                reason: reason.trim()
+            })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) throw new Error(data.error || "Escalation failed");
+        showToast(data.emailed ? `Escalation email sent for "${projectName}"` : "Escalation logged (email env vars not set)");
+    } catch (err) {
+        console.error("Escalate error:", err);
+        showToast(err?.message || "Failed to send escalation");
+    }
+}
 </script>
 </body>
 </html>
