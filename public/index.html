@@ -446,6 +446,40 @@
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
+            flex: 1;
+        }
+        #btn-chat-schedule {
+            background: rgba(255, 255, 255, 0.14);
+            border: none;
+            color: white;
+            height: 36px;
+            padding: 0 11px;
+            border-radius: 10px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            box-shadow: 2px 2px 6px rgba(0, 0, 0, 0.22), -1px -1px 4px rgba(255, 255, 255, 0.14);
+            flex-shrink: 0;
+        }
+        #btn-chat-schedule:active { box-shadow: inset 2px 2px 5px rgba(0, 0, 0, 0.3); }
+        #chat-view.drag-over::after {
+            content: "Drop file(s) to upload";
+            position: absolute;
+            inset: 12px;
+            border: 3px dashed var(--accent-green);
+            border-radius: 16px;
+            background: rgba(230, 237, 244, 0.88);
+            color: #0f5f57;
+            font-size: 18px;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 5900;
+            pointer-events: none;
         }
         #chat-messages {
             flex: 1;
@@ -487,11 +521,44 @@
             border-right: 3px solid var(--tl-text);
             box-shadow: 5px 5px 12px rgba(145, 176, 155, 0.45), -4px -4px 10px rgba(255, 255, 255, 0.85);
         }
+        .msg-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            margin-bottom: 4px;
+        }
         .msg-sender {
             font-size: 11px;
             font-weight: 700;
-            margin-bottom: 4px;
             letter-spacing: 0.25px;
+        }
+        .msg-delete-btn {
+            display: none;
+            align-items: center;
+            justify-content: center;
+            border: none;
+            background: transparent;
+            color: var(--danger-red);
+            opacity: 0.72;
+            font-size: 11px;
+            font-weight: 700;
+            cursor: pointer;
+            padding: 2px 6px;
+            border-radius: 6px;
+            margin-left: auto;
+            transition: background 0.12s ease, opacity 0.12s ease;
+        }
+        .msg-delete-btn:hover {
+            opacity: 1;
+            background: rgba(217, 48, 37, 0.1);
+        }
+        .msg-delete-btn:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+        }
+        body.can-delete-msgs .msg-delete-btn {
+            display: inline-flex;
         }
         .msg-pm .msg-sender { color: var(--pm-label); }
         .msg-tl .msg-sender { color: var(--tl-text); }
@@ -524,9 +591,118 @@
             box-shadow: 2px 2px 6px rgba(29, 70, 109, 0.35);
         }
         .file-btn-delete {
+            display: none;
+            align-items: center;
+            justify-content: center;
             background: #fdecec;
             color: var(--danger-red);
             box-shadow: 2px 2px 5px rgba(217, 48, 37, 0.14), -2px -2px 5px rgba(255, 255, 255, 0.8);
+        }
+        body.can-delete-msgs .file-btn-delete {
+            display: inline-flex;
+        }
+        .sr-only-file-input {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            padding: 0;
+            margin: -1px;
+            overflow: hidden;
+            clip: rect(0, 0, 0, 0);
+            white-space: nowrap;
+            border: 0;
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        /* --- 3-DIGIT PIN MODAL --- */
+        #pin-modal-backdrop {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(8, 20, 34, 0.56);
+            backdrop-filter: blur(3px);
+            z-index: 9500;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+        }
+        #pin-modal-backdrop.open {
+            display: flex;
+        }
+        #pin-modal {
+            width: 100%;
+            max-width: 320px;
+            background: var(--neu-surface);
+            border-radius: var(--radius-lg);
+            padding: 20px;
+            border: 1px solid rgba(255, 255, 255, 0.78);
+            box-shadow: 12px 12px 28px rgba(7, 20, 34, 0.42), -4px -4px 12px rgba(255, 255, 255, 0.2);
+            text-align: center;
+        }
+        #pin-modal-title {
+            margin: 0 0 6px;
+            font-size: 16px;
+            font-weight: 700;
+            color: var(--text-dark);
+        }
+        #pin-modal-desc {
+            margin: 0 0 14px;
+            font-size: 12.5px;
+            color: var(--text-muted);
+            line-height: 1.4;
+        }
+        #pin-modal-input {
+            width: 140px;
+            text-align: center;
+            font-size: 26px;
+            font-weight: 700;
+            letter-spacing: 10px;
+            padding: 10px 10px 10px 18px;
+            border: 1.5px solid rgba(148, 163, 184, 0.35);
+            border-radius: 12px;
+            outline: none;
+            color: var(--text-dark);
+            background: var(--neu-surface);
+            box-shadow: inset 3px 3px 7px var(--neu-shadow-dark), inset -3px -3px 7px var(--neu-shadow-light);
+        }
+        #pin-modal-input:focus {
+            border-color: var(--bg-blue-light);
+        }
+        #pin-modal-error {
+            min-height: 18px;
+            margin: 8px 0 10px;
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--danger-red);
+        }
+        .pin-modal-actions {
+            display: flex;
+            gap: 10px;
+            justify-content: center;
+        }
+        .pin-modal-btn {
+            flex: 1;
+            border: none;
+            border-radius: 11px;
+            padding: 10px 14px;
+            font-size: 13.5px;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        #pin-modal-cancel {
+            background: var(--neu-surface);
+            color: #334155;
+            box-shadow: 3px 3px 7px var(--neu-shadow-dark), -3px -3px 7px var(--neu-shadow-light);
+        }
+        #pin-modal-confirm {
+            background: linear-gradient(145deg, #e53935, var(--danger-red));
+            color: #fff;
+            box-shadow: 3px 3px 8px rgba(217, 48, 37, 0.3);
+        }
+        #pin-modal-confirm:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
         }
 
         /* Upload progress bar */
@@ -675,18 +851,24 @@
             }
 
             #floating-schedule {
+                position: fixed;
                 top: 62px;
+                left: 12px;
                 right: 12px;
-                width: calc(100vw - 24px);
-                max-width: 360px;
+                width: auto;
+                max-width: calc(100vw - 24px);
+                z-index: 6200;
             }
             #floating-schedule.collapsed {
-                min-width: 150px;
+                left: auto;
+                right: 12px;
+                width: auto;
+                min-width: 155px;
                 max-width: calc(100vw - 24px);
             }
             #schedule-content {
-                min-height: 90px;
-                max-height: 40dvh;
+                min-height: 76px;
+                max-height: 28dvh;
                 font-size: 14px;
             }
 
@@ -782,6 +964,7 @@
         <div id="chat-header">
             <button id="btn-chat-back" onclick="closeChat()" title="Back to project tree">←</button>
             <span id="chat-title"></span>
+            <button id="btn-chat-schedule" onclick="toggleScheduleCollapse()" aria-label="Toggle submission schedule" title="Show / hide schedule">📅 Schedule</button>
         </div>
         <div id="chat-messages"></div>
         <div id="upload-progress-wrap">
@@ -790,8 +973,8 @@
         </div>
         <div id="chat-input">
             <select id="chat-sender" title="Select who is sending this message" onchange="onSenderChange()"></select>
-            <input type="file" id="chat-file" multiple style="display: none;" />
-            <label id="btn-attach-label" for="chat-file" title="Attach file">
+            <input type="file" id="chat-file" multiple class="sr-only-file-input" />
+            <label id="btn-attach-label" for="chat-file" title="Attach one or more files" aria-label="Attach one or more files">
                 <svg viewBox="0 0 24 24" width="21" height="21" stroke="currentColor" stroke-width="2" fill="none"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path></svg>
             </label>
             <input id="chat-text" placeholder="Type message..." onkeypress="if(event.key==='Enter') sendMsg()"/>
@@ -806,6 +989,19 @@
     <button id="btn-open">💬 Open Chat</button>
     <button id="btn-new-root">🌿 Create Another Root</button>
     <button id="btn-delete" class="delete-btn">🗑 Delete Branch</button>
+</div>
+
+<div id="pin-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="pin-modal-title">
+    <div id="pin-modal">
+        <h3 id="pin-modal-title">Enter 3-Digit PIN</h3>
+        <p id="pin-modal-desc">TL / PM authorization required to delete this message.</p>
+        <input id="pin-modal-input" type="password" inputmode="numeric" maxlength="3" pattern="[0-9]*" autocomplete="off" placeholder="•••" />
+        <div id="pin-modal-error"></div>
+        <div class="pin-modal-actions">
+            <button type="button" class="pin-modal-btn" id="pin-modal-cancel">Cancel</button>
+            <button type="button" class="pin-modal-btn" id="pin-modal-confirm">Delete</button>
+        </div>
+    </div>
 </div>
 
 <div id="toast"></div>
@@ -835,10 +1031,8 @@ document.addEventListener("DOMContentLoaded", () => {
     const floatEl = document.getElementById("floating-schedule");
     if (floatEl) {
         dragElement(floatEl);
-        // Start collapsed on narrow mobile screens so tree & chat stay clear
-        if (window.innerWidth <= 768) {
-            setScheduleCollapsed(true);
-        }
+        setScheduleCollapsed(false);
+        clampSchedulePosition();
     }
     loadProjects();
 });
@@ -853,6 +1047,31 @@ function toggleSidebar(open) {
     backdrop.classList.toggle("open", shouldOpen);
 }
 
+function clampSchedulePosition() {
+    const el = document.getElementById("floating-schedule");
+    if (!el) return;
+    if (window.innerWidth <= 768) {
+        // Keep schedule anchored cleanly inside mobile viewport bounds
+        const topPx = el.style.top ? parseFloat(el.style.top) : 62;
+        const maxTop = Math.max(58, window.innerHeight - 56);
+        el.style.top = Math.min(maxTop, Math.max(58, isNaN(topPx) ? 62 : topPx)) + "px";
+        if (!el.classList.contains("collapsed")) {
+            el.style.left = "12px";
+            el.style.right = "12px";
+        } else {
+            el.style.left = "auto";
+            el.style.right = "12px";
+        }
+        return;
+    }
+    const parent = document.getElementById("main-content");
+    if (!parent || !el.style.left) return;
+    const maxLeft = Math.max(0, parent.clientWidth - el.offsetWidth);
+    const maxTop = Math.max(0, parent.clientHeight - el.offsetHeight);
+    el.style.left = Math.min(maxLeft, Math.max(0, el.offsetLeft)) + "px";
+    el.style.top = Math.min(maxTop, Math.max(0, el.offsetTop)) + "px";
+}
+
 function setScheduleCollapsed(collapsed) {
     const el = document.getElementById("floating-schedule");
     const btn = document.getElementById("btn-toggle-schedule");
@@ -860,6 +1079,7 @@ function setScheduleCollapsed(collapsed) {
     el.classList.toggle("collapsed", collapsed);
     btn.textContent = collapsed ? "+" : "−";
     btn.title = collapsed ? "Expand schedule" : "Minimize schedule";
+    clampSchedulePosition();
 }
 
 function toggleScheduleCollapse() {
@@ -959,12 +1179,18 @@ function getRoleClass(sender) {
     return "detailer";
 }
 
+function isLeadRole(sender) {
+    const normalized = String(sender || "").trim().toUpperCase();
+    return normalized === "TL" || normalized === "PM";
+}
+
 function updateSenderSelectStyle() {
     const sel = document.getElementById("chat-sender");
     const badge = document.getElementById("sidebar-role-value");
     if (!sel) return;
     sel.classList.remove("role-pm", "role-tl", "role-detailer");
     sel.classList.add(`role-${getRoleClass(sel.value)}`);
+    document.body.classList.toggle("can-delete-msgs", isLeadRole(sel.value));
     if (badge) badge.textContent = sel.value;
 }
 
@@ -1251,6 +1477,9 @@ document.getElementById("btn-open").onclick = () => {
     document.getElementById("context-menu").style.display = "none";
     loadChatMessages(currentNodeId);
     document.getElementById("chat-view").style.display = "flex";
+    if (window.innerWidth <= 768) {
+        setScheduleCollapsed(true);
+    }
     updateScheduleHeader();
 };
 
@@ -1276,7 +1505,8 @@ async function sendMsg() {
 
     const sender = getCurrentSender();
     writeSenderToCache(sender);
-    appendMessageToUI({ text, sender, timestamp: Date.now() });
+    const localMsg = { text, sender, timestamp: Date.now() };
+    const bubbleEl = appendMessageToUI(localMsg);
     input.value = "";
 
     try {
@@ -1285,7 +1515,12 @@ async function sendMsg() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ text, sender })
         });
-        if (!res.ok) throw new Error("Network error saving message");
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) throw new Error(data.error || "Network error saving message");
+        if (data.message && bubbleEl) {
+            if (data.message.id) bubbleEl.dataset.messageId = data.message.id;
+            if (data.message.timestamp) bubbleEl.dataset.timestamp = String(data.message.timestamp);
+        }
     } catch (e) {
         showToast("Message save failed");
         console.error(e);
@@ -1528,98 +1763,180 @@ async function uploadMultipartFileDirect(file, targetNodeId, projectId, onBytes)
     }
 }
 
-document.getElementById("chat-file").onchange = async (e) => {
-    const files = Array.from(e.target.files || []);
-    if (files.length === 0 || !currentNodeId || !activeRootId) return;
+let uploadQueue = [];
+let uploadSession = null;
 
-    unlockAudio();
+function updateUploadProgressUI(activeName) {
+    if (!uploadSession) return;
+    const progressLabel = document.getElementById("upload-progress-label");
+    const progressFill = document.getElementById("upload-progress-fill");
+    const totalLoaded = uploadSession.items.reduce((sum, item) => sum + item.loaded, 0);
+    const totalBytes = uploadSession.items.reduce((sum, item) => sum + item.file.size, 0);
+    const totalCount = uploadSession.items.length;
+    const completedCount = uploadSession.completedCount;
+    const { pct, mbPerSec, etaText } = formatUploadMetrics(totalLoaded, totalBytes, uploadSession.startTime);
+    const prefix = totalCount > 1
+        ? `Uploading ${totalCount} files (${completedCount}/${totalCount} done)`
+        : `Uploading ${activeName || uploadSession.items[0]?.file.name || "file"}`;
+    progressLabel.innerText = `${prefix} — ${pct}% (${mbPerSec} MB/s${etaText})`;
+    progressFill.style.width = `${pct}%`;
+}
 
-    const sender = getCurrentSender();
-    writeSenderToCache(sender);
-    const targetNodeId = currentNodeId;
-    const targetProjectId = activeRootId;
+async function processUploadQueue() {
+    if (!uploadSession || uploadSession.running) return;
+    uploadSession.running = true;
+
     const progressWrap = document.getElementById("upload-progress-wrap");
     const progressLabel = document.getElementById("upload-progress-label");
     const progressFill = document.getElementById("upload-progress-fill");
 
-    const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
-    const loadedByFile = new Array(files.length).fill(0);
-    const startTime = Date.now();
-    let completedCount = 0;
-
-    const updateProgressUI = (activeName) => {
-        const totalLoaded = loadedByFile.reduce((sum, b) => sum + b, 0);
-        const { pct, mbPerSec, etaText } = formatUploadMetrics(totalLoaded, totalBytes, startTime);
-        const prefix = files.length > 1
-            ? `Uploading ${files.length} files (${completedCount}/${files.length} done)`
-            : `Uploading ${activeName}`;
-        progressLabel.innerText = `${prefix} — ${pct}% (${mbPerSec} MB/s${etaText})`;
-        progressFill.style.width = `${pct}%`;
-    };
-
     progressWrap.style.display = "block";
-    progressLabel.innerText = files.length > 1
-        ? `Preparing ${files.length} files...`
-        : `Preparing ${files[0].name}...`;
+    if (uploadSession.items.length > 1) {
+        progressLabel.innerText = `Preparing ${uploadSession.items.length} files...`;
+    } else if (uploadSession.items[0]) {
+        progressLabel.innerText = `Preparing ${uploadSession.items[0].file.name}...`;
+    }
     progressFill.style.width = "0%";
 
+    let failedCount = 0;
+
     try {
-        const queue = files.map((file, idx) => ({ file, idx }));
         const uploadFileTask = async () => {
-            while (queue.length > 0) {
-                const { file, idx } = queue.shift();
+            while (uploadQueue.length > 0) {
+                const entry = uploadQueue.shift();
+                const { file, targetNodeId, targetProjectId, sender } = entry;
                 const onBytes = (bytes) => {
-                    loadedByFile[idx] = Math.min(bytes, file.size);
-                    updateProgressUI(file.name);
+                    entry.loaded = Math.min(bytes, file.size);
+                    updateUploadProgressUI(file.name);
                 };
 
-                const uploaded = file.size >= MULTIPART_THRESHOLD
-                    ? await uploadMultipartFileDirect(file, targetNodeId, targetProjectId, onBytes)
-                    : await uploadSingleFileDirect(file, targetNodeId, targetProjectId, onBytes);
+                try {
+                    const uploaded = file.size >= MULTIPART_THRESHOLD
+                        ? await uploadMultipartFileDirect(file, targetNodeId, targetProjectId, onBytes)
+                        : await uploadSingleFileDirect(file, targetNodeId, targetProjectId, onBytes);
 
-                const saveRes = await fetch("/api/files", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                        fileId: uploaded.fileId,
-                        key: uploaded.key,
-                        fileName: file.name,
-                        fileSize: file.size,
-                        fileType: uploaded.fileType,
-                        nodeId: targetNodeId,
-                        projectId: targetProjectId,
-                        sender
-                    })
-                });
-                const saveData = await saveRes.json();
-                if (!saveRes.ok || !saveData.ok) {
-                    throw new Error(saveData.error || "Failed to save file metadata");
-                }
+                    const saveRes = await fetch("/api/files", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            fileId: uploaded.fileId,
+                            key: uploaded.key,
+                            fileName: file.name,
+                            fileSize: file.size,
+                            fileType: uploaded.fileType,
+                            nodeId: targetNodeId,
+                            projectId: targetProjectId,
+                            sender
+                        })
+                    });
+                    const saveData = await saveRes.json();
+                    if (!saveRes.ok || !saveData.ok) {
+                        throw new Error(saveData.error || "Failed to save file metadata");
+                    }
 
-                completedCount++;
-                loadedByFile[idx] = file.size;
-                updateProgressUI(file.name);
+                    entry.loaded = file.size;
+                    uploadSession.completedCount++;
+                    updateUploadProgressUI(file.name);
 
-                if (currentNodeId === targetNodeId) {
-                    appendMessageToUI(saveData.message);
+                    if (currentNodeId === targetNodeId) {
+                        appendMessageToUI(saveData.message);
+                    }
+                } catch (err) {
+                    failedCount++;
+                    console.error("Upload failed for", file.name, err);
+                    showToast(`Failed: ${file.name} (${err.message || "error"})`);
                 }
             }
         };
 
-        const workers = Math.min(MAX_PARALLEL_FILES, queue.length);
+        const workers = Math.min(MAX_PARALLEL_FILES, Math.max(1, uploadQueue.length));
         await Promise.all(Array.from({ length: workers }, () => uploadFileTask()));
 
-        playUploadCompleteSound();
-        showToast(files.length > 1 ? `${files.length} uploads complete!` : "Upload complete!");
-    } catch (err) {
-        console.error("Upload process failed:", err);
-        showToast(err.message || "Upload error");
+        const succeeded = uploadSession.completedCount;
+        if (succeeded > 0) {
+            playUploadCompleteSound();
+            if (failedCount === 0) {
+                showToast(succeeded > 1 ? `${succeeded} uploads complete!` : "Upload complete!");
+            } else {
+                showToast(`${succeeded} uploaded, ${failedCount} failed`);
+            }
+        }
     } finally {
         progressWrap.style.display = "none";
         progressFill.style.width = "0%";
-        e.target.value = "";
+        uploadSession = null;
     }
+}
+
+function enqueueFilesForUpload(fileList) {
+    const files = Array.from(fileList || []);
+    if (files.length === 0 || !currentNodeId || !activeRootId) return;
+
+    unlockAudio();
+    const sender = getCurrentSender();
+    writeSenderToCache(sender);
+
+    if (!uploadSession) {
+        uploadSession = {
+            items: [],
+            completedCount: 0,
+            startTime: Date.now(),
+            running: false
+        };
+    }
+
+    files.forEach((file) => {
+        const entry = {
+            file,
+            loaded: 0,
+            targetNodeId: currentNodeId,
+            targetProjectId: activeRootId,
+            sender
+        };
+        uploadSession.items.push(entry);
+        uploadQueue.push(entry);
+    });
+
+    if (uploadSession.running) {
+        showToast(`Queued ${files.length} more file${files.length > 1 ? "s" : ""}`);
+        updateUploadProgressUI(files[0].name);
+        return;
+    }
+
+    processUploadQueue();
+}
+
+document.getElementById("chat-file").onchange = (e) => {
+    enqueueFilesForUpload(e.target.files);
+    e.target.value = "";
 };
+
+// Drag-and-drop multiple files directly onto the chat view
+const chatViewEl = document.getElementById("chat-view");
+if (chatViewEl) {
+    let dragDepth = 0;
+    chatViewEl.addEventListener("dragenter", (e) => {
+        if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes("Files")) return;
+        e.preventDefault();
+        dragDepth++;
+        chatViewEl.classList.add("drag-over");
+    });
+    chatViewEl.addEventListener("dragover", (e) => {
+        if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes("Files")) return;
+        e.preventDefault();
+    });
+    chatViewEl.addEventListener("dragleave", () => {
+        dragDepth = Math.max(0, dragDepth - 1);
+        if (dragDepth === 0) chatViewEl.classList.remove("drag-over");
+    });
+    chatViewEl.addEventListener("drop", (e) => {
+        dragDepth = 0;
+        chatViewEl.classList.remove("drag-over");
+        if (!e.dataTransfer?.files?.length) return;
+        e.preventDefault();
+        enqueueFilesForUpload(e.dataTransfer.files);
+    });
+}
 
 async function openFile(fileId, btn) {
     if (!currentNodeId || !fileId) return;
@@ -1637,23 +1954,144 @@ async function openFile(fileId, btn) {
     }
 }
 
-async function deleteFile(fileId, bubbleEl, btn) {
+let pendingPinAction = null;
+
+function openPinModal(description, onSubmit) {
+    const backdrop = document.getElementById("pin-modal-backdrop");
+    const descEl = document.getElementById("pin-modal-desc");
+    const input = document.getElementById("pin-modal-input");
+    const errEl = document.getElementById("pin-modal-error");
+    const confirmBtn = document.getElementById("pin-modal-confirm");
+
+    descEl.textContent = description;
+    input.value = "";
+    errEl.textContent = "";
+    confirmBtn.disabled = false;
+    pendingPinAction = onSubmit;
+    backdrop.classList.add("open");
+    setTimeout(() => input.focus(), 40);
+}
+
+function closePinModal() {
+    const backdrop = document.getElementById("pin-modal-backdrop");
+    const input = document.getElementById("pin-modal-input");
+    const errEl = document.getElementById("pin-modal-error");
+    backdrop.classList.remove("open");
+    input.value = "";
+    errEl.textContent = "";
+    pendingPinAction = null;
+}
+
+(function initPinModal() {
+    const backdrop = document.getElementById("pin-modal-backdrop");
+    const input = document.getElementById("pin-modal-input");
+    const errEl = document.getElementById("pin-modal-error");
+    const cancelBtn = document.getElementById("pin-modal-cancel");
+    const confirmBtn = document.getElementById("pin-modal-confirm");
+
+    input.addEventListener("input", () => {
+        input.value = input.value.replace(/\D/g, "").slice(0, 3);
+        if (errEl.textContent) errEl.textContent = "";
+    });
+
+    const submitPin = async () => {
+        const pin = input.value.trim();
+        if (!/^\d{3}$/.test(pin)) {
+            errEl.textContent = "Please enter exactly 3 digits.";
+            input.focus();
+            return;
+        }
+        if (!pendingPinAction) return;
+        confirmBtn.disabled = true;
+        errEl.textContent = "";
+        try {
+            await pendingPinAction(pin);
+            closePinModal();
+        } catch (err) {
+            errEl.textContent = err?.message || "Incorrect PIN";
+            confirmBtn.disabled = false;
+            input.select();
+        }
+    };
+
+    confirmBtn.addEventListener("click", submitPin);
+    cancelBtn.addEventListener("click", closePinModal);
+    input.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+            e.preventDefault();
+            submitPin();
+        } else if (e.key === "Escape") {
+            e.preventDefault();
+            closePinModal();
+        }
+    });
+    backdrop.addEventListener("click", (e) => {
+        if (e.target === backdrop) closePinModal();
+    });
+})();
+
+function deleteFile(fileId, bubbleEl, btn) {
     if (!currentNodeId || !fileId) return;
-    if (!confirm("Delete this file permanently from storage and chat?")) return;
-    if (btn) btn.disabled = true;
-    try {
-        const res = await fetch(`/api/files/${encodeURIComponent(currentNodeId)}/${encodeURIComponent(fileId)}`, {
-            method: "DELETE"
-        });
-        const data = await res.json();
-        if (!res.ok || !data.ok) throw new Error(data.error || "Delete failed");
-        if (bubbleEl) bubbleEl.remove();
-        showToast("File deleted");
-    } catch (err) {
-        console.error("Delete error:", err);
-        showToast(err.message || "Failed to delete file");
-        if (btn) btn.disabled = false;
+    const sender = getCurrentSender();
+    if (!isLeadRole(sender)) {
+        showToast("Only TL and PM can delete messages");
+        return;
     }
+    const targetNodeId = currentNodeId;
+    openPinModal("Enter your 3-digit PIN to permanently delete this file and message.", async (pin) => {
+        if (btn) btn.disabled = true;
+        try {
+            const res = await fetch(`/api/files/${encodeURIComponent(targetNodeId)}/${encodeURIComponent(fileId)}`, {
+                method: "DELETE",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ sender, pin })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data.ok) throw new Error(data.error || "Delete failed");
+            if (bubbleEl) bubbleEl.remove();
+            showToast("File deleted");
+        } catch (err) {
+            if (btn) btn.disabled = false;
+            throw err;
+        }
+    });
+}
+
+function deleteMessage(msg, bubbleEl, btn) {
+    if (!currentNodeId || !bubbleEl) return;
+    const sender = getCurrentSender();
+    if (!isLeadRole(sender)) {
+        showToast("Only TL and PM can delete messages");
+        return;
+    }
+    const targetNodeId = currentNodeId;
+    openPinModal("Enter your 3-digit PIN to delete this message.", async (pin) => {
+        if (btn) btn.disabled = true;
+        try {
+            const messageId = bubbleEl.dataset.messageId || msg.id || undefined;
+            const timestamp = bubbleEl.dataset.timestamp || msg.timestamp;
+            const res = await fetch(`/api/chat?nodeId=${encodeURIComponent(targetNodeId)}`, {
+                method: "DELETE",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    nodeId: targetNodeId,
+                    messageId,
+                    timestamp,
+                    fileId: msg.fileId || undefined,
+                    text: msg.text,
+                    sender,
+                    pin
+                })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data.ok) throw new Error(data.error || "Delete failed");
+            bubbleEl.remove();
+            showToast("Message deleted");
+        } catch (err) {
+            if (btn) btn.disabled = false;
+            throw err;
+        }
+    });
 }
 
 function appendMessageToUI(msg) {
@@ -1662,12 +2100,31 @@ function appendMessageToUI(msg) {
 
     const div = document.createElement("div");
     div.className = `msg msg-${roleClass}`;
+    if (msg.id) div.dataset.messageId = msg.id;
+    if (msg.timestamp !== undefined) div.dataset.timestamp = String(msg.timestamp);
+
+    const msgHeader = document.createElement("div");
+    msgHeader.className = "msg-header";
 
     if (sender) {
         const senderEl = document.createElement("div");
         senderEl.className = "msg-sender";
         senderEl.textContent = sender;
-        div.appendChild(senderEl);
+        msgHeader.appendChild(senderEl);
+    }
+
+    if (!(msg.type === "file" && msg.fileId)) {
+        const msgDeleteBtn = document.createElement("button");
+        msgDeleteBtn.type = "button";
+        msgDeleteBtn.className = "msg-delete-btn";
+        msgDeleteBtn.title = "Delete message (TL/PM PIN required)";
+        msgDeleteBtn.textContent = "Delete";
+        msgDeleteBtn.onclick = () => deleteMessage(msg, div, msgDeleteBtn);
+        msgHeader.appendChild(msgDeleteBtn);
+    }
+
+    if (msgHeader.childNodes.length > 0) {
+        div.appendChild(msgHeader);
     }
 
     if (msg.type === "file" && msg.fileId) {
@@ -1732,6 +2189,7 @@ function appendMessageToUI(msg) {
     const container = document.getElementById("chat-messages");
     container.appendChild(div);
     container.scrollTop = container.scrollHeight;
+    return div;
 }
 
 function closeChat() {
@@ -1870,6 +2328,10 @@ window.addEventListener("resize", () => {
     if (window.innerWidth > 768) {
         toggleSidebar(false);
     }
+    clampSchedulePosition();
+});
+window.addEventListener("orientationchange", () => {
+    setTimeout(clampSchedulePosition, 120);
 });
 </script>
 </body>
