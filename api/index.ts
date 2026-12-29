@@ -169,6 +169,92 @@ async function deleteB2Object(key: string): Promise<void> {
   }
 }
 
+
+// --- Email Notifications (Resend REST API, zero dependencies) ---
+function getAlertRecipients(): string[] {
+  const raw = getEnv('ALERT_TO_EMAIL')
+  if (!raw) return []
+  return raw
+    .split(',')
+    .map((e) => e.trim())
+    .filter(Boolean)
+}
+
+function isEmailConfigured(): boolean {
+  return Boolean(getEnv('RESEND_API_KEY') && getAlertRecipients().length > 0)
+}
+
+function formatBytes(bytes: number): string {
+  if (!bytes || bytes <= 0) return '0 B'
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+function formatScheduleForEmail(rawContent: string): string {
+  try {
+    const parsed = JSON.parse(rawContent)
+    if (parsed && typeof parsed === 'object' && ('info' in parsed || 'schedule' in parsed)) {
+      const info = (parsed.info || {}) as Record<string, string>
+      const lines: string[] = []
+      if (info.jobNumber) lines.push(`Job #: ${info.jobNumber}`)
+      if (info.customerName) lines.push(`Customer: ${info.customerName}`)
+      if (info.stockLength) lines.push(`Stock Length: ${info.stockLength}`)
+      if (info.spec) lines.push(`Grade / Spec: ${info.spec}`)
+      if (info.drawingRef) lines.push(`Drawing Ref: ${info.drawingRef}`)
+      if (info.notes) lines.push(`Notes: ${info.notes}`)
+      const sched = String(parsed.schedule || '').trim()
+      if (sched) {
+        if (lines.length > 0) lines.push('')
+        lines.push('Submittal Schedule:')
+        lines.push(sched)
+      }
+      return lines.join('
+')
+    }
+  } catch {
+    // Plain-text legacy schedule format
+  }
+  return rawContent.trim()
+}
+
+function hasMeaningfulScheduleData(rawContent: string): boolean {
+  const trimmed = rawContent.trim()
+  if (!trimmed) return false
+  return formatScheduleForEmail(trimmed).trim().length > 0
+}
+
+async function notifyEmail(subject: string, text: string): Promise<boolean> {
+  const apiKey = getEnv('RESEND_API_KEY')
+  const to = getAlertRecipients()
+  if (!apiKey || to.length === 0) return false
+
+  try {
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: getEnv('ALERT_FROM_EMAIL') || 'Project Tracker <onboarding@resend.dev>',
+        to,
+        subject,
+        text,
+      }),
+    })
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => '')
+      console.error(`Resend email failed (${res.status}):`, errBody)
+      return false
+    }
+    return true
+  } catch (err) {
+    console.error('Resend email error:', err)
+    return false
+  }
+}
+
 // --- Middleware & Error Handling ---
 app.use(logger())
 app.use('/api/*', cors())
@@ -213,6 +299,7 @@ app.get('/api/health', async (c) => {
     redisStatus,
     b2Configured,
     deletePinCustom: Boolean(getEnv('DELETE_PIN')),
+    emailAlertsConfigured: isEmailConfigured(),
   })
 })
 
@@ -419,7 +506,26 @@ app.get('/api/schedule', async (c) => {
 const handleScheduleSave = async (c: any) => {
   const projectId = c.req.query('projectId') || 'global'
   const body = await c.req.json()
-  await getRedis().set(`schedule:${projectId}`, body?.content ?? '')
+  const nextContent = String(body?.content ?? '')
+  const redis = getRedis()
+  const prevRaw = await redis.get<unknown>(`schedule:${projectId}`)
+  const prevContent = typeof prevRaw === 'string' ? prevRaw : prevRaw ? JSON.stringify(prevRaw) : ''
+  await redis.set(`schedule:${projectId}`, nextContent)
+
+  const nextSummary = formatScheduleForEmail(nextContent)
+  const prevSummary = formatScheduleForEmail(prevContent)
+  if (hasMeaningfulScheduleData(nextContent) && nextSummary !== prevSummary) {
+    const label = String(body?.projectName || projectId).trim()
+    const actor = String(body?.actor || 'Team').trim()
+    const preview = nextSummary.length > 1000 ? `${nextSummary.slice(0, 1000)}...` : nextSummary
+    await notifyEmail(
+      `[Project Tracker] Schedule / Info Updated — ${label}`,
+      `${actor} updated project info / submittal schedule for ${label}.
+
+${preview}`
+    )
+  }
+
   return c.json({ ok: true })
 }
 app.post('/api/schedule', handleScheduleSave)
@@ -616,6 +722,15 @@ app.post('/api/files', async (c) => {
 
   const url = presignB2Url('GET', key, 3600)
 
+  await notifyEmail(
+    `[Project Tracker] Submittal Uploaded — ${fileName}`,
+    `${chatMessage.sender} uploaded a new file.
+
+File: ${fileName} (${formatBytes(metadata.fileSize)})
+Project ID: ${projectId}
+Node ID: ${nodeId}`
+  )
+
   return c.json({
     ok: true,
     file: { ...metadata, url },
@@ -713,6 +828,23 @@ app.delete('/api/files/:nodeId/:fileId', async (c) => {
   }
 
   return c.json({ ok: true, deletedFileId: fileId })
+})
+
+// --- Escalation Email Alert API ---
+app.post('/api/notify/escalate', async (c) => {
+  const body = await c.req.json().catch(() => ({}))
+  const projectName = String(body?.projectName || body?.projectId || 'Project').trim()
+  const actor = String(body?.actor || 'Team').trim()
+  const reason = String(body?.reason || '').trim()
+
+  const sent = await notifyEmail(
+    `[URGENT] Project Escalated — ${projectName}`,
+    `${actor} escalated ${projectName} for urgent review.${reason ? `
+
+Note: ${reason}` : ''}`
+  )
+
+  return c.json({ ok: true, emailed: sent })
 })
 
 // API Catch-All: ensure JSON errors instead of falling through to static HTML
