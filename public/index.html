@@ -298,14 +298,12 @@
         #schedule-body {
             display: flex;
             flex-direction: column;
-            max-height: 72vh;
-            overflow-y: auto;
         }
         .schedule-section-label {
             display: flex;
             justify-content: space-between;
             align-items: center;
-            padding: 8px 12px 2px;
+            padding: 8px 12px 0;
             font-size: 10px;
             font-weight: 700;
             letter-spacing: 0.6px;
@@ -321,44 +319,9 @@
             border-radius: 6px;
             letter-spacing: 0.3px;
         }
-        #project-info-grid {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 6px 8px;
-            padding: 6px 10px 10px;
-        }
-        .info-field {
-            display: flex;
-            flex-direction: column;
-            gap: 2px;
-            min-width: 0;
-        }
-        .info-field.full {
-            grid-column: 1 / -1;
-        }
-        .info-field label {
-            font-size: 9.5px;
-            font-weight: 700;
-            color: #64748b;
-            padding-left: 2px;
-        }
-        .info-field input {
-            width: 100%;
-            border: none;
-            outline: none;
-            border-radius: 8px;
-            padding: 6px 8px;
-            font-size: 12px;
-            color: #1e293b;
-            background: var(--neu-surface);
-            box-shadow: inset 2px 2px 5px var(--neu-shadow-dark), inset -2px -2px 5px var(--neu-shadow-light);
-        }
-        .info-field input::placeholder {
-            color: #94a3b8;
-        }
         .schedule-divider {
             height: 1px;
-            margin: 0 10px;
+            margin: 2px 10px 0;
             background: rgba(148, 163, 184, 0.38);
             border: none;
         }
@@ -413,14 +376,15 @@
         #btn-toggle-schedule:active {
             box-shadow: inset 2px 2px 4px var(--neu-shadow-dark), inset -2px -2px 4px var(--neu-shadow-light);
         }
-        #schedule-content {
-            margin: 10px;
-            padding: 12px 14px;
+        #schedule-content,
+        #project-info-content {
+            margin: 6px 10px 10px;
+            padding: 10px 12px;
             font-size: 13px;
-            line-height: 1.55;
+            line-height: 1.5;
             color: #1e293b;
             min-height: 92px;
-            max-height: 220px;
+            max-height: 190px;
             overflow-y: auto;
             outline: none;
             white-space: pre-wrap;
@@ -430,6 +394,12 @@
         }
         #schedule-content:empty::before {
             content: "MM/DD/YYYY — Submittal description\Ae.g. 01/19/2026 — Foundation Footings";
+            color: #94a3b8;
+            pointer-events: none;
+            white-space: pre-wrap;
+        }
+        #project-info-content:empty::before {
+            content: "Job #: \ACustomer: \AStock Length: \AGrade / Spec: \ANotes: ";
             color: #94a3b8;
             pointer-events: none;
             white-space: pre-wrap;
@@ -934,15 +904,10 @@
                 min-width: 155px;
                 max-width: calc(100vw - 24px);
             }
-            #schedule-body {
-                max-height: 58dvh;
-            }
-            .info-field input {
-                font-size: 14px;
-            }
-            #schedule-content {
+            #schedule-content,
+            #project-info-content {
                 min-height: 72px;
-                max-height: 22dvh;
+                max-height: 20dvh;
                 font-size: 14px;
             }
 
@@ -1038,7 +1003,7 @@
 
     <div id="floating-schedule">
         <div id="schedule-header">
-            <span id="schedule-header-title">PROJECT INFO &amp; SCHEDULE</span>
+            <span id="schedule-header-title">SCHEDULE &amp; PROJECT INFO</span>
             <div class="schedule-controls">
                 <button id="btn-toggle-schedule" onclick="event.stopPropagation(); toggleScheduleCollapse();" title="Minimize / Expand">−</button>
                 <span style="opacity:0.5; flex-shrink:0;">⠿</span>
@@ -1046,40 +1011,15 @@
         </div>
         <div id="schedule-body">
             <div class="schedule-section-label">
-                <span>Project Info</span>
-            </div>
-            <div id="project-info-grid">
-                <div class="info-field">
-                    <label for="info-job-number">Job #</label>
-                    <input id="info-job-number" type="text" placeholder="e.g. JOB-1042" onblur="saveSchedule()" />
-                </div>
-                <div class="info-field">
-                    <label for="info-stock-length">Stock Length</label>
-                    <input id="info-stock-length" type="text" placeholder="e.g. 40 ft" onblur="saveSchedule()" />
-                </div>
-                <div class="info-field full">
-                    <label for="info-customer">Customer Name</label>
-                    <input id="info-customer" type="text" placeholder="Enter customer name" onblur="saveSchedule()" />
-                </div>
-                <div class="info-field">
-                    <label for="info-spec">Grade / Spec</label>
-                    <input id="info-spec" type="text" placeholder="e.g. A615 Gr 60" onblur="saveSchedule()" />
-                </div>
-                <div class="info-field">
-                    <label for="info-drawing-ref">Drawing Ref</label>
-                    <input id="info-drawing-ref" type="text" placeholder="e.g. S-101 Rev 2" onblur="saveSchedule()" />
-                </div>
-                <div class="info-field full">
-                    <label for="info-notes">Notes</label>
-                    <input id="info-notes" type="text" placeholder="Delivery / site notes..." onblur="saveSchedule()" />
-                </div>
-            </div>
-            <div class="schedule-divider"></div>
-            <div class="schedule-section-label">
                 <span>Submittal Schedule</span>
                 <span class="schedule-date-hint">MM/DD/YYYY</span>
             </div>
             <div id="schedule-content" contenteditable="true" onblur="saveSchedule()"></div>
+            <div class="schedule-divider"></div>
+            <div class="schedule-section-label">
+                <span>Project Info</span>
+            </div>
+            <div id="project-info-content" contenteditable="true" onblur="saveSchedule()"></div>
         </div>
     </div>
 
@@ -1413,55 +1353,28 @@ function updateScheduleHeader() {
     const mobileTitle = document.getElementById("mobile-project-title");
     const rootName = getActiveRootName();
     if (titleEl) {
-        titleEl.textContent = rootName ? `INFO & SCHEDULE — ${rootName}` : "PROJECT INFO & SCHEDULE";
+        titleEl.textContent = rootName ? `SCHEDULE & INFO — ${rootName}` : "SCHEDULE & PROJECT INFO";
     }
     if (mobileTitle) {
         mobileTitle.textContent = rootName || "Projects";
     }
 }
 
-function setProjectInfoFields(info = {}) {
-    const map = {
-        "info-job-number": info.jobNumber || "",
-        "info-stock-length": info.stockLength || "",
-        "info-customer": info.customerName || "",
-        "info-spec": info.spec || "",
-        "info-drawing-ref": info.drawingRef || "",
-        "info-notes": info.notes || "",
-    };
-    Object.entries(map).forEach(([id, val]) => {
-        const el = document.getElementById(id);
-        if (el) el.value = val;
-    });
-}
-
-function getProjectInfoFields() {
-    const read = (id) => (document.getElementById(id)?.value || "").trim();
-    return {
-        jobNumber: read("info-job-number"),
-        stockLength: read("info-stock-length"),
-        customerName: read("info-customer"),
-        spec: read("info-spec"),
-        drawingRef: read("info-drawing-ref"),
-        notes: read("info-notes"),
-    };
-}
-
 function parseSchedulePayload(raw) {
     if (raw && typeof raw === "object") {
-        return { info: raw.info || {}, schedule: String(raw.schedule || "") };
+        return { schedule: String(raw.schedule || ""), projectInfo: String(raw.projectInfo || "") };
     }
     const str = String(raw || "");
-    if (!str.trim()) return { info: {}, schedule: "" };
+    if (!str.trim()) return { schedule: "", projectInfo: "" };
     try {
         const parsed = JSON.parse(str);
-        if (parsed && typeof parsed === "object" && ("info" in parsed || "schedule" in parsed)) {
-            return { info: parsed.info || {}, schedule: String(parsed.schedule || "") };
+        if (parsed && typeof parsed === "object" && ("schedule" in parsed || "projectInfo" in parsed)) {
+            return { schedule: String(parsed.schedule || ""), projectInfo: String(parsed.projectInfo || "") };
         }
     } catch {
         // Legacy plain-text schedule stored in Redis
     }
-    return { info: {}, schedule: str };
+    return { schedule: str, projectInfo: "" };
 }
 
 let lastSavedSchedulePayload = "";
@@ -1476,13 +1389,13 @@ async function loadSchedule() {
         const data = await res.json();
         if (activeRootId !== requestedRootId) return;
         const parsed = parseSchedulePayload(data.content);
-        setProjectInfoFields(parsed.info);
         document.getElementById("schedule-content").innerText = parsed.schedule;
-        lastSavedSchedulePayload = JSON.stringify({ info: getProjectInfoFields(), schedule: parsed.schedule });
+        document.getElementById("project-info-content").innerText = parsed.projectInfo;
+        lastSavedSchedulePayload = JSON.stringify(parsed);
     } catch (e) {
         if (activeRootId === requestedRootId) {
-            setProjectInfoFields({});
             document.getElementById("schedule-content").innerText = "";
+            document.getElementById("project-info-content").innerText = "";
             lastSavedSchedulePayload = "";
         }
     }
@@ -1490,9 +1403,9 @@ async function loadSchedule() {
 
 async function saveSchedule() {
     if (!activeRootId) return;
-    const info = getProjectInfoFields();
     const schedule = document.getElementById("schedule-content").innerText;
-    const content = JSON.stringify({ info, schedule });
+    const projectInfo = document.getElementById("project-info-content").innerText;
+    const content = JSON.stringify({ schedule, projectInfo });
     if (content === lastSavedSchedulePayload) return;
     try {
         const res = await fetch(`/api/schedule?projectId=${encodeURIComponent(activeRootId)}`, {
@@ -1505,10 +1418,10 @@ async function saveSchedule() {
         });
         if (!res.ok) throw new Error("Schedule save failed");
         lastSavedSchedulePayload = content;
-        showToast("Project info & schedule saved");
+        showToast("Schedule & project info saved");
     } catch (e) {
         console.error(e);
-        showToast("Failed to save project info & schedule");
+        showToast("Failed to save schedule & project info");
     }
 }
 
