@@ -812,6 +812,22 @@ app.delete('/api/files/:nodeId/:fileId', async (c) => {
   return c.json({ ok: true, deletedFileId: fileId })
 })
 
+// --- Manual Notification Email API ---
+app.post('/api/notify', async (c) => {
+  const body = await c.req.json().catch(() => ({}))
+  const message = String(body?.message || '').trim()
+  if (!message) {
+    return c.json({ ok: false, error: 'Message is required' }, 400)
+  }
+  const projectName = String(body?.projectName || body?.projectId || 'Project').trim()
+  const actor = String(body?.actor || 'Team').trim()
+  const sent = await notifyEmail(
+    `[Project Tracker] ${projectName} — Update`,
+    `${actor} sent a notification for ${projectName}:\n\n${message}`
+  )
+  return c.json({ ok: true, emailed: sent })
+})
+
 // API Catch-All: ensure JSON errors instead of falling through to static HTML
 app.all('/api/*', (c) => {
   return c.json({ ok: false, error: 'API route or method not found' }, 405)
