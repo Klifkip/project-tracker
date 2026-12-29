@@ -76,9 +76,10 @@ function sha256Hex(data: string): string {
 }
 
 function presignB2Url(
-  method: 'GET' | 'PUT' | 'DELETE',
+  method: 'GET' | 'PUT' | 'POST' | 'DELETE',
   key: string,
-  expiresIn = 3600
+  expiresIn = 3600,
+  extraQuery: Record<string, string> = {}
 ): string {
   const cfg = getB2Config()
   const now = new Date()
@@ -98,11 +99,13 @@ function presignB2Url(
     ['X-Amz-Date', amzDate],
     ['X-Amz-Expires', String(expiresIn)],
     ['X-Amz-SignedHeaders', 'host'],
+    ...Object.entries(extraQuery),
   ]
 
   const canonicalQueryString = queryParams
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([k, v]) => `${rfc3986Encode(k)}=${rfc3986Encode(v)}`)
+    .map(([k, v]) => [rfc3986Encode(k), rfc3986Encode(v)] as [string, string])
+    .sort(([a, av], [b, bv]) => (a === b ? av.localeCompare(bv) : a.localeCompare(b)))
+    .map(([k, v]) => `${k}=${v}`)
     .join('&')
 
   const canonicalHeaders = `host:${cfg.host}\n`
@@ -133,6 +136,22 @@ function presignB2Url(
     .digest('hex')
 
   return `https://${cfg.host}${canonicalUri}?${canonicalQueryString}&X-Amz-Signature=${signature}`
+}
+
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;')
+}
+
+function buildFileKey(projectId: string, nodeId: string, fileName: string) {
+  const fileId = `f_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`
+  const safeName = sanitizeFileName(fileName)
+  const key = `projects/${sanitizeFileName(projectId)}/${sanitizeFileName(nodeId)}/${fileId}_${safeName}`
+  return { fileId, key }
 }
 
 async function deleteB2Object(key: string): Promise<void> {
@@ -304,10 +323,7 @@ app.post('/api/files/presign', async (c) => {
     )
   }
 
-  const fileId = `f_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`
-  const safeName = sanitizeFileName(fileName)
-  const key = `projects/${sanitizeFileName(projectId)}/${sanitizeFileName(nodeId)}/${fileId}_${safeName}`
-
+  const { fileId, key } = buildFileKey(projectId, nodeId, fileName)
   const uploadUrl = presignB2Url('PUT', key, 900) // 15 minutes
 
   return c.json({
@@ -317,6 +333,130 @@ app.post('/api/files/presign', async (c) => {
     uploadUrl,
     fileType: fileType || 'application/octet-stream',
   })
+})
+
+// 1b. Multipart Upload: Init (for fast parallel chunked uploads on large files)
+app.post('/api/files/multipart/init', async (c) => {
+  const body = await c.req.json()
+  const { fileName, fileType, nodeId, projectId } = body || {}
+
+  if (!fileName || !nodeId || !projectId) {
+    return c.json(
+      { ok: false, error: 'Missing fileName, nodeId, or projectId' },
+      400
+    )
+  }
+
+  const contentType = fileType || 'application/octet-stream'
+  const { fileId, key } = buildFileKey(projectId, nodeId, fileName)
+  const initUrl = presignB2Url('POST', key, 300, { uploads: '' })
+
+  const res = await fetch(initUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': contentType },
+  })
+  const xml = await res.text()
+  if (!res.ok) {
+    throw new Error(`Backblaze B2 multipart init failed (${res.status}): ${xml}`)
+  }
+
+  const match = xml.match(/<UploadId>([^<]+)<\/UploadId>/)
+  if (!match?.[1]) {
+    throw new Error('Backblaze B2 multipart init did not return an UploadId')
+  }
+
+  return c.json({
+    ok: true,
+    fileId,
+    key,
+    uploadId: match[1],
+    fileType: contentType,
+  })
+})
+
+// 1c. Multipart Upload: Presign chunk URLs
+app.post('/api/files/multipart/sign-parts', async (c) => {
+  const body = await c.req.json()
+  const { key, uploadId, partNumbers } = body || {}
+
+  if (!key || !uploadId || !Array.isArray(partNumbers) || partNumbers.length === 0) {
+    return c.json(
+      { ok: false, error: 'Missing key, uploadId, or partNumbers' },
+      400
+    )
+  }
+
+  const urls = partNumbers.map((partNumber: number) => ({
+    partNumber: Number(partNumber),
+    url: presignB2Url('PUT', key, 3600, {
+      partNumber: String(partNumber),
+      uploadId: String(uploadId),
+    }),
+  }))
+
+  return c.json({ ok: true, urls })
+})
+
+// 1d. Multipart Upload: Complete and assemble chunks on B2
+app.post('/api/files/multipart/complete', async (c) => {
+  const body = await c.req.json()
+  const { key, uploadId, parts } = body || {}
+
+  if (!key || !uploadId || !Array.isArray(parts) || parts.length === 0) {
+    return c.json(
+      { ok: false, error: 'Missing key, uploadId, or parts' },
+      400
+    )
+  }
+
+  const sortedParts = [...parts].sort(
+    (a: { partNumber: number }, b: { partNumber: number }) =>
+      Number(a.partNumber) - Number(b.partNumber)
+  )
+
+  const partsXml = sortedParts
+    .map(
+      (p: { partNumber: number; etag: string }) =>
+        `<Part><PartNumber>${Number(p.partNumber)}</PartNumber><ETag>${escapeXml(String(p.etag))}</ETag></Part>`
+    )
+    .join('')
+  const xmlBody = `<CompleteMultipartUpload>${partsXml}</CompleteMultipartUpload>`
+
+  const completeUrl = presignB2Url('POST', key, 300, {
+    uploadId: String(uploadId),
+  })
+  const res = await fetch(completeUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/xml' },
+    body: xmlBody,
+  })
+  const text = await res.text()
+  if (!res.ok || text.includes('<Error>')) {
+    throw new Error(`Backblaze B2 multipart complete failed (${res.status}): ${text}`)
+  }
+
+  return c.json({ ok: true })
+})
+
+// 1e. Multipart Upload: Abort incomplete upload to avoid orphaned chunks
+app.post('/api/files/multipart/abort', async (c) => {
+  const body = await c.req.json()
+  const { key, uploadId } = body || {}
+
+  if (!key || !uploadId) {
+    return c.json({ ok: false, error: 'Missing key or uploadId' }, 400)
+  }
+
+  const abortUrl = presignB2Url('DELETE', key, 300, {
+    uploadId: String(uploadId),
+  })
+  const res = await fetch(abortUrl, { method: 'DELETE' })
+  if (!res.ok && res.status !== 404) {
+    const text = await res.text().catch(() => '')
+    throw new Error(`Backblaze B2 multipart abort failed (${res.status}): ${text}`)
+  }
+
+  return c.json({ ok: true })
 })
 
 // 2. Confirm upload and persist metadata in Redis (plus post attachment message to chat)
