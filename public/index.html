@@ -2,118 +2,775 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <title>Project Tree & Submission Tracker</title>
     <script src="https://d3js.org/d3.v7.min.js"></script>
     <style>
         :root {
-            --bg-blue: #2b659b;
-            --sidebar-blue: #1a4266;
-            --accent-green: #4CAF50;
+            --bg-blue: #275b8c;
+            --bg-blue-dark: #1d466d;
+            --bg-blue-light: #3570a8;
+            --sidebar-blue: #1a3d5c;
+            --sidebar-shadow-dark: rgba(7, 20, 34, 0.58);
+            --sidebar-shadow-light: rgba(52, 108, 158, 0.24);
+            --neu-surface: #e8eff6;
+            --neu-shadow-dark: rgba(154, 173, 194, 0.58);
+            --neu-shadow-light: rgba(255, 255, 255, 0.92);
+            --accent-green: #2ebd6b;
+            --accent-green-dark: #219653;
             --danger-red: #d93025;
-            --whatsapp-green: #075e54;
+            --whatsapp-green: #0f5f57;
+            --tl-text: #0b4f8a;
+            --pm-label: #0b6e61;
+            --detailer-label: #237a3b;
+            --chat-bg: #e6edf4;
+            --bubble-out: #dcf5e3;
+            --text-dark: #1e293b;
+            --text-muted: #64748b;
+            --radius-sm: 10px;
+            --radius-md: 14px;
+            --radius-lg: 18px;
         }
-        * { box-sizing: border-box; }
-        body {
-            margin: 0; display: flex; height: 100vh; overflow: hidden;
-            font-family: Arial, sans-serif; background: var(--bg-blue);
-        }
-        /* Sidebar & Layout */
-        #sidebar { width: 280px; background: var(--sidebar-blue); color: white; display: flex; flex-direction: column; z-index: 10; }
-        #sidebar-header { padding: 20px; font-size: 18px; font-weight: bold; border-bottom: 1px solid rgba(255,255,255,.1); }
-        #project-list { flex: 1; overflow-y: auto; }
-        .project-title { padding: 14px 18px 8px; font-size: 12px; text-transform: uppercase; opacity: .6; }
-        .root-item { padding: 10px 18px 10px 35px; cursor: pointer; border-left: 4px solid transparent; }
-        .root-item:hover { background: rgba(255,255,255,.08); }
-        .root-item.active { background: rgba(255,255,255,.12); border-left-color: var(--accent-green); }
-        #btn-add-project { margin: 14px; padding: 10px; cursor: pointer; border: none; background: var(--accent-green); color: white; border-radius: 4px; }
-        #main-content { flex: 1; position: relative; }
-        
-        /* Tree Visuals */
-        #tree-container { width: 100%; height: 100%; }
-        svg { width: 100%; height: 100%; cursor: grab; }
-        .node rect { fill: var(--bg-blue); stroke: white; rx: 6; ry: 6; stroke-width: 1.5px; cursor: pointer; }
-        .node text { fill: white; font-size: 12px; pointer-events: none; }
-        .link { fill: none; stroke: white; stroke-opacity: .4; }
 
-        /* Floating Schedule */
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+        body {
+            margin: 0;
+            display: flex;
+            height: 100vh;
+            height: 100dvh;
+            overflow: hidden;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background: radial-gradient(circle at 20% 20%, #2f6aa3 0%, var(--bg-blue) 45%, var(--bg-blue-dark) 100%);
+            color: var(--text-dark);
+        }
+
+        /* Custom subtle scrollbars */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: rgba(120, 144, 168, 0.38); border-radius: 99px; }
+        ::-webkit-scrollbar-thumb:hover { background: rgba(120, 144, 168, 0.6); }
+
+        /* --- SIDEBAR (Neumorphic Dark Slate Blue) --- */
+        #sidebar {
+            width: 280px;
+            flex-shrink: 0;
+            background: var(--sidebar-blue);
+            color: #f1f5f9;
+            display: flex;
+            flex-direction: column;
+            z-index: 8000;
+            box-shadow: 6px 0 24px rgba(5, 16, 28, 0.35);
+            transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+        }
+        #sidebar-header {
+            padding: 20px 18px 16px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+        }
+        .brand-title {
+            font-size: 17px;
+            font-weight: 700;
+            letter-spacing: 0.3px;
+            display: flex;
+            align-items: center;
+            gap: 9px;
+        }
+        .brand-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: var(--accent-green);
+            box-shadow: 0 0 10px rgba(46, 189, 107, 0.8);
+            flex-shrink: 0;
+        }
+        #btn-close-sidebar {
+            display: none;
+            background: var(--sidebar-blue);
+            border: none;
+            color: #cbd5e1;
+            width: 34px;
+            height: 34px;
+            border-radius: 10px;
+            font-size: 18px;
+            cursor: pointer;
+            box-shadow: 3px 3px 7px var(--sidebar-shadow-dark), -2px -2px 6px var(--sidebar-shadow-light);
+        }
+        #btn-close-sidebar:active {
+            box-shadow: inset 2px 2px 5px var(--sidebar-shadow-dark), inset -2px -2px 4px var(--sidebar-shadow-light);
+        }
+
+        #sidebar-role-badge {
+            margin: 12px 16px 4px;
+            padding: 8px 12px;
+            border-radius: 12px;
+            font-size: 12px;
+            color: #cbd5e1;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: var(--sidebar-blue);
+            box-shadow: inset 3px 3px 6px var(--sidebar-shadow-dark), inset -2px -2px 5px var(--sidebar-shadow-light);
+        }
+        #sidebar-role-value {
+            font-weight: 700;
+            color: #93c5fd;
+        }
+
+        #project-list {
+            flex: 1;
+            overflow-y: auto;
+            padding: 12px 14px;
+            display: flex;
+            flex-direction: column;
+            gap: 9px;
+        }
+        .root-item {
+            padding: 11px 14px;
+            cursor: pointer;
+            border-radius: 12px;
+            font-size: 13.5px;
+            font-weight: 500;
+            color: #dbeafe;
+            background: var(--sidebar-blue);
+            border-left: 3px solid transparent;
+            box-shadow: 4px 4px 9px var(--sidebar-shadow-dark), -3px -3px 7px var(--sidebar-shadow-light);
+            transition: transform 0.14s ease, box-shadow 0.16s ease, background 0.16s ease;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .root-item:hover {
+            transform: translateY(-1px);
+            background: #1e466a;
+            color: #ffffff;
+        }
+        .root-item.active {
+            background: #163653;
+            border-left-color: var(--accent-green);
+            color: #ffffff;
+            font-weight: 600;
+            box-shadow: inset 3px 3px 7px var(--sidebar-shadow-dark), inset -2px -2px 5px var(--sidebar-shadow-light);
+        }
+
+        #btn-add-project {
+            margin: 14px;
+            padding: 12px 14px;
+            cursor: pointer;
+            border: none;
+            background: linear-gradient(145deg, #34cb74, var(--accent-green-dark));
+            color: white;
+            border-radius: 12px;
+            font-size: 14px;
+            font-weight: 700;
+            letter-spacing: 0.2px;
+            box-shadow: 4px 4px 10px var(--sidebar-shadow-dark), -2px -2px 6px rgba(74, 222, 128, 0.22);
+            transition: transform 0.12s ease, box-shadow 0.12s ease;
+        }
+        #btn-add-project:hover { transform: translateY(-1px); }
+        #btn-add-project:active { transform: translateY(1px); box-shadow: inset 2px 2px 6px rgba(0,0,0,0.28); }
+
+        #sidebar-backdrop {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(8, 20, 34, 0.52);
+            backdrop-filter: blur(2px);
+            z-index: 7500;
+        }
+
+        /* --- MAIN CONTENT --- */
+        #main-content {
+            flex: 1;
+            position: relative;
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* Mobile Top Header Bar */
+        #mobile-bar {
+            display: none;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 10px 12px;
+            background: rgba(23, 56, 87, 0.92);
+            backdrop-filter: blur(8px);
+            color: #fff;
+            z-index: 4500;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+            flex-shrink: 0;
+        }
+        .mobile-btn {
+            background: #1e476d;
+            border: none;
+            color: #f8fafc;
+            border-radius: 10px;
+            padding: 8px 11px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            box-shadow: 3px 3px 7px rgba(8, 22, 36, 0.5), -2px -2px 5px rgba(58, 114, 166, 0.22);
+            flex-shrink: 0;
+        }
+        .mobile-btn:active {
+            box-shadow: inset 2px 2px 5px rgba(8, 22, 36, 0.55);
+        }
+        #mobile-project-title {
+            font-size: 14px;
+            font-weight: 700;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            text-align: center;
+            flex: 1;
+        }
+
+        /* --- TREE CANVAS --- */
+        #tree-container {
+            flex: 1;
+            width: 100%;
+            height: 100%;
+            background-image: radial-gradient(rgba(255, 255, 255, 0.14) 1px, transparent 1px);
+            background-size: 24px 24px;
+            position: relative;
+        }
+        svg { width: 100%; height: 100%; cursor: grab; touch-action: none; }
+        svg:active { cursor: grabbing; }
+        .node rect {
+            fill: #2d689f;
+            stroke: rgba(255, 255, 255, 0.72);
+            rx: 10;
+            ry: 10;
+            stroke-width: 1.5px;
+            cursor: pointer;
+            filter: url(#neu-node-shadow);
+            transition: fill 0.15s ease, stroke-width 0.15s ease;
+        }
+        .node:hover rect {
+            fill: #3576b2;
+            stroke: #ffffff;
+            stroke-width: 2px;
+        }
+        .node.is-root rect {
+            fill: #1a4369;
+            stroke: var(--accent-green);
+            stroke-width: 2px;
+        }
+        .node text {
+            fill: #f8fafc;
+            font-size: 12px;
+            font-weight: 600;
+            pointer-events: none;
+        }
+        .link {
+            fill: none;
+            stroke: rgba(255, 255, 255, 0.52);
+            stroke-width: 2px;
+            stroke-linecap: round;
+        }
+
+        /* --- FLOATING SCHEDULE (Soft Neumorphic Card, stays above Chat) --- */
         #floating-schedule {
-            position: absolute; top: 20px; right: 20px; width: 320px;
-            background: white; border-radius: 8px; box-shadow: 0 10px 25px rgba(0,0,0,0.3);
-            z-index: 3000; overflow: hidden; border: 1px solid #ccc;
+            position: absolute;
+            top: 18px;
+            right: 18px;
+            width: 320px;
+            background: var(--neu-surface);
+            border-radius: var(--radius-lg);
+            box-shadow: 10px 10px 24px rgba(10, 26, 44, 0.34), -4px -4px 12px rgba(255, 255, 255, 0.18);
+            z-index: 6000;
+            overflow: hidden;
+            border: 1px solid rgba(255, 255, 255, 0.65);
+            transition: width 0.2s ease, opacity 0.2s ease;
+        }
+        #floating-schedule.collapsed #schedule-content {
+            display: none;
+        }
+        #floating-schedule.collapsed {
+            width: auto;
+            min-width: 190px;
+            max-width: 280px;
         }
         #schedule-header {
-            padding: 8px 12px; background: #f1f1f1; cursor: move;
-            font-size: 11px; font-weight: bold; color: #555;
-            display: flex; justify-content: space-between; border-bottom: 1px solid #ddd;
+            padding: 10px 12px;
+            background: linear-gradient(145deg, #f2f6fa, #dfe8f2);
+            cursor: move;
+            font-size: 11px;
+            font-weight: 700;
+            color: #334155;
+            letter-spacing: 0.4px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+            border-bottom: 1px solid rgba(148, 163, 184, 0.28);
+            user-select: none;
+            touch-action: none;
+        }
+        #schedule-header-title {
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            flex: 1;
+        }
+        .schedule-controls {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-shrink: 0;
+        }
+        #btn-toggle-schedule {
+            background: var(--neu-surface);
+            border: none;
+            width: 24px;
+            height: 24px;
+            border-radius: 7px;
+            cursor: pointer;
+            font-size: 15px;
+            line-height: 1;
+            color: #334155;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 2px 2px 5px var(--neu-shadow-dark), -2px -2px 5px var(--neu-shadow-light);
+        }
+        #btn-toggle-schedule:active {
+            box-shadow: inset 2px 2px 4px var(--neu-shadow-dark), inset -2px -2px 4px var(--neu-shadow-light);
         }
         #schedule-content {
-            padding: 15px; font-size: 13px; line-height: 1.6; color: #333;
-            min-height: 100px; max-height: 400px; overflow-y: auto; outline: none; white-space: pre-wrap;
+            margin: 10px;
+            padding: 12px 14px;
+            font-size: 13px;
+            line-height: 1.55;
+            color: #1e293b;
+            min-height: 105px;
+            max-height: 360px;
+            overflow-y: auto;
+            outline: none;
+            white-space: pre-wrap;
+            border-radius: 12px;
+            background: var(--neu-surface);
+            box-shadow: inset 3px 3px 7px var(--neu-shadow-dark), inset -3px -3px 7px var(--neu-shadow-light);
+        }
+        #schedule-content:empty::before {
+            content: "Tap to add submission schedule notes...";
+            color: #94a3b8;
+            pointer-events: none;
         }
 
-        /* Context Menu */
+        /* --- CONTEXT MENU --- */
         #context-menu {
-            position: absolute; display: none; background: white; border-radius: 8px;
-            overflow: hidden; min-width: 180px; z-index: 4000; box-shadow: 0 6px 18px rgba(0,0,0,.2);
+            position: fixed;
+            display: none;
+            background: var(--neu-surface);
+            border-radius: var(--radius-md);
+            overflow: hidden;
+            min-width: 195px;
+            padding: 6px;
+            z-index: 6500;
+            border: 1px solid rgba(255, 255, 255, 0.75);
+            box-shadow: 10px 10px 26px rgba(10, 26, 44, 0.35), -4px -4px 12px rgba(255, 255, 255, 0.25);
         }
-        #context-menu button { width: 100%; border: none; background: none; text-align: left; padding: 12px; cursor: pointer; font-size: 13px; }
-        #context-menu button:hover { background: #f0f0f0; }
-        .delete-btn { color: var(--danger-red); border-top: 1px solid #eee !important; }
-        
-        /* Chat View */
-        #chat-view { position: absolute; inset: 0; background: #e5ddd5; display: none; flex-direction: column; z-index: 5000; }
-        #chat-header { background: var(--whatsapp-green); color: white; padding: 15px; display: flex; align-items: center; }
-        #chat-messages { flex: 1; overflow-y: auto; padding: 20px; display: flex; flex-direction: column; }
-        .msg { background: #dcf8c6; padding: 10px 12px; border-radius: 8px; margin-bottom: 10px; max-width: 72%; align-self: flex-end; word-wrap: break-word; box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
-        
+        #context-menu button {
+            width: 100%;
+            border: none;
+            background: transparent;
+            text-align: left;
+            padding: 11px 13px;
+            min-height: 42px;
+            cursor: pointer;
+            font-size: 13.5px;
+            font-weight: 500;
+            color: #1e293b;
+            border-radius: 10px;
+            transition: background 0.14s ease, box-shadow 0.14s ease;
+        }
+        #context-menu button:hover {
+            background: #dde7f1;
+            box-shadow: inset 2px 2px 5px var(--neu-shadow-dark), inset -2px -2px 5px var(--neu-shadow-light);
+        }
+        .delete-btn {
+            color: var(--danger-red) !important;
+            margin-top: 4px;
+            border-top: 1px solid rgba(148, 163, 184, 0.28) !important;
+            border-radius: 0 0 10px 10px !important;
+        }
+
+        /* --- CHAT VIEW (Neumorphic Soft Palette) --- */
+        #chat-view {
+            position: absolute;
+            inset: 0;
+            background: var(--chat-bg);
+            display: none;
+            flex-direction: column;
+            z-index: 5000;
+        }
+        #chat-header {
+            background: linear-gradient(135deg, #11695f, #0a4d46);
+            color: white;
+            padding: 12px 16px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            box-shadow: 0 4px 16px rgba(7, 36, 33, 0.25);
+            flex-shrink: 0;
+        }
+        #btn-chat-back {
+            background: rgba(255, 255, 255, 0.14);
+            border: none;
+            color: white;
+            width: 36px;
+            height: 36px;
+            border-radius: 10px;
+            font-size: 19px;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 2px 2px 6px rgba(0, 0, 0, 0.22), -1px -1px 4px rgba(255, 255, 255, 0.14);
+            flex-shrink: 0;
+        }
+        #btn-chat-back:active { box-shadow: inset 2px 2px 5px rgba(0, 0, 0, 0.3); }
+        #chat-title {
+            font-size: 15.5px;
+            font-weight: 700;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        #chat-messages {
+            flex: 1;
+            overflow-y: auto;
+            padding: 18px 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            background-image: radial-gradient(rgba(148, 163, 184, 0.18) 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+
+        /* Chat Bubbles & Role Alignment */
+        .msg {
+            padding: 10px 14px 11px;
+            border-radius: 16px;
+            max-width: 74%;
+            word-wrap: break-word;
+            color: var(--text-dark);
+            border: 1px solid rgba(255, 255, 255, 0.72);
+        }
+        .msg-pm {
+            background: linear-gradient(145deg, #ffffff, #f2f6fb);
+            align-self: flex-start;
+            border-top-left-radius: 4px;
+            box-shadow: 5px 5px 12px rgba(154, 173, 194, 0.45), -4px -4px 10px rgba(255, 255, 255, 0.92);
+        }
+        .msg-detailer {
+            background: linear-gradient(145deg, #e3f9ea, #d1f0da);
+            align-self: flex-end;
+            border-top-right-radius: 4px;
+            box-shadow: 5px 5px 12px rgba(145, 176, 155, 0.45), -4px -4px 10px rgba(255, 255, 255, 0.85);
+        }
+        .msg-tl {
+            background: linear-gradient(145deg, #e3f9ea, #d1f0da);
+            align-self: flex-end;
+            border-top-right-radius: 4px;
+            color: var(--tl-text);
+            border-right: 3px solid var(--tl-text);
+            box-shadow: 5px 5px 12px rgba(145, 176, 155, 0.45), -4px -4px 10px rgba(255, 255, 255, 0.85);
+        }
+        .msg-sender {
+            font-size: 11px;
+            font-weight: 700;
+            margin-bottom: 4px;
+            letter-spacing: 0.25px;
+        }
+        .msg-pm .msg-sender { color: var(--pm-label); }
+        .msg-tl .msg-sender { color: var(--tl-text); }
+        .msg-detailer .msg-sender { color: var(--detailer-label); }
+        .msg-body { line-height: 1.45; font-size: 14px; }
+        .msg-tl .file-name { color: var(--tl-text); }
+
         /* File attachment card inside chat */
-        .file-card { display: flex; flex-direction: column; gap: 6px; min-width: 220px; }
-        .file-card-header { display: flex; align-items: center; gap: 8px; }
-        .file-icon { font-size: 20px; flex-shrink: 0; }
+        .file-card { display: flex; flex-direction: column; gap: 8px; min-width: 210px; }
+        .file-card-header { display: flex; align-items: center; gap: 10px; }
+        .file-icon { font-size: 22px; flex-shrink: 0; }
         .file-meta { display: flex; flex-direction: column; min-width: 0; }
-        .file-name { font-weight: bold; font-size: 13px; color: #111; word-break: break-all; }
-        .file-size { font-size: 11px; color: #555; }
-        .file-actions { display: flex; gap: 8px; margin-top: 2px; }
+        .file-name { font-weight: 700; font-size: 13px; color: #0f172a; word-break: break-all; }
+        .file-size { font-size: 11px; color: var(--text-muted); }
+        .file-actions { display: flex; gap: 8px; flex-wrap: wrap; }
         .file-btn {
-            border: none; border-radius: 5px; padding: 5px 10px; font-size: 12px;
-            cursor: pointer; font-weight: bold; transition: opacity 0.15s ease;
+            border: none;
+            border-radius: 9px;
+            padding: 6px 11px;
+            font-size: 12px;
+            cursor: pointer;
+            font-weight: 700;
+            transition: transform 0.12s ease, opacity 0.15s ease;
         }
-        .file-btn:hover { opacity: 0.85; }
+        .file-btn:hover { opacity: 0.9; transform: translateY(-1px); }
         .file-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-        .file-btn-download { background: var(--bg-blue); color: white; }
-        .file-btn-delete { background: #fbe9e7; color: var(--danger-red); }
+        .file-btn-download {
+            background: linear-gradient(145deg, #326fa8, var(--bg-blue-dark));
+            color: white;
+            box-shadow: 2px 2px 6px rgba(29, 70, 109, 0.35);
+        }
+        .file-btn-delete {
+            background: #fdecec;
+            color: var(--danger-red);
+            box-shadow: 2px 2px 5px rgba(217, 48, 37, 0.14), -2px -2px 5px rgba(255, 255, 255, 0.8);
+        }
 
         /* Upload progress bar */
         #upload-progress-wrap {
-            display: none; background: #f0f0f0; padding: 6px 14px;
-            font-size: 12px; color: #333; border-top: 1px solid #ddd;
+            display: none;
+            background: var(--neu-surface);
+            padding: 8px 16px;
+            font-size: 12px;
+            color: #334155;
+            border-top: 1px solid rgba(148, 163, 184, 0.28);
+            flex-shrink: 0;
         }
         #upload-progress-bar {
-            height: 4px; background: #ddd; border-radius: 2px; margin-top: 4px; overflow: hidden;
+            height: 6px;
+            background: #d7e1ec;
+            border-radius: 99px;
+            margin-top: 5px;
+            overflow: hidden;
+            box-shadow: inset 1px 1px 3px var(--neu-shadow-dark);
         }
         #upload-progress-fill {
-            height: 100%; width: 0%; background: var(--accent-green); transition: width 0.1s linear;
+            height: 100%;
+            width: 0%;
+            background: linear-gradient(90deg, var(--accent-green), #10b981);
+            border-radius: 99px;
+            transition: width 0.1s linear;
         }
 
-        #chat-input { background: #f0f0f0; padding: 12px; display: flex; gap: 10px; align-items: center; }
-        #chat-text { flex: 1; border: none; border-radius: 20px; padding: 10px 14px; outline: none; }
-        #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.85); color: white; padding: 10px 14px; border-radius: 8px; display: none; z-index: 9999; font-size: 13px; }
+        /* Chat Input Bar (Neumorphic) */
+        #chat-input {
+            background: var(--neu-surface);
+            padding: 12px 14px;
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            border-top: 1px solid rgba(255, 255, 255, 0.7);
+            box-shadow: 0 -4px 16px rgba(130, 150, 175, 0.18);
+            flex-shrink: 0;
+        }
+        #chat-sender {
+            border: 1.5px solid transparent;
+            border-radius: 14px;
+            padding: 9px 11px;
+            background: var(--neu-surface);
+            color: var(--text-dark);
+            font-size: 13px;
+            font-weight: 700;
+            outline: none;
+            cursor: pointer;
+            flex-shrink: 0;
+            max-width: 148px;
+            box-shadow: 4px 4px 9px var(--neu-shadow-dark), -4px -4px 9px var(--neu-shadow-light);
+        }
+        #chat-sender.role-tl { color: var(--tl-text); border-color: rgba(11, 79, 138, 0.45); }
+        #chat-sender.role-pm { color: var(--pm-label); border-color: rgba(11, 110, 97, 0.45); }
+        #chat-sender.role-detailer { color: var(--detailer-label); border-color: rgba(35, 122, 59, 0.45); }
+
+        #btn-attach-label {
+            cursor: pointer;
+            color: #475569;
+            width: 40px;
+            height: 40px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: var(--neu-surface);
+            flex-shrink: 0;
+            box-shadow: 4px 4px 9px var(--neu-shadow-dark), -4px -4px 9px var(--neu-shadow-light);
+            transition: transform 0.12s ease;
+        }
+        #btn-attach-label:active {
+            box-shadow: inset 3px 3px 6px var(--neu-shadow-dark), inset -3px -3px 6px var(--neu-shadow-light);
+        }
+
+        #chat-text {
+            flex: 1;
+            min-width: 0;
+            border: none;
+            border-radius: 16px;
+            padding: 11px 16px;
+            font-size: 14px;
+            outline: none;
+            color: var(--text-dark);
+            background: var(--neu-surface);
+            box-shadow: inset 3px 3px 7px var(--neu-shadow-dark), inset -3px -3px 7px var(--neu-shadow-light);
+        }
+        #btn-send-msg {
+            cursor: pointer;
+            padding: 10px 18px;
+            border-radius: 14px;
+            border: none;
+            background: linear-gradient(145deg, #34cb74, var(--accent-green-dark));
+            color: white;
+            font-size: 14px;
+            font-weight: 700;
+            flex-shrink: 0;
+            box-shadow: 4px 4px 10px rgba(33, 150, 83, 0.35), -3px -3px 8px rgba(255, 255, 255, 0.75);
+            transition: transform 0.12s ease;
+        }
+        #btn-send-msg:active {
+            transform: scale(0.97);
+            box-shadow: inset 2px 2px 6px rgba(0, 0, 0, 0.2);
+        }
+
+        #toast {
+            position: fixed;
+            bottom: 22px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(15, 23, 42, 0.92);
+            color: white;
+            padding: 10px 16px;
+            border-radius: 12px;
+            display: none;
+            z-index: 9999;
+            font-size: 13px;
+            font-weight: 500;
+            box-shadow: 0 8px 22px rgba(0, 0, 0, 0.3);
+            white-space: nowrap;
+        }
+
+        /* --- MOBILE RESPONSIVE LAYOUT --- */
+        @media (max-width: 768px) {
+            #mobile-bar { display: flex; }
+
+            #sidebar {
+                position: fixed;
+                top: 0;
+                left: 0;
+                bottom: 0;
+                width: 82vw;
+                max-width: 300px;
+                transform: translateX(-100%);
+            }
+            #sidebar.open {
+                transform: translateX(0);
+            }
+            #sidebar-backdrop.open {
+                display: block;
+            }
+            #btn-close-sidebar {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+            }
+
+            #floating-schedule {
+                top: 62px;
+                right: 12px;
+                width: calc(100vw - 24px);
+                max-width: 360px;
+            }
+            #floating-schedule.collapsed {
+                min-width: 150px;
+                max-width: calc(100vw - 24px);
+            }
+            #schedule-content {
+                min-height: 90px;
+                max-height: 40dvh;
+                font-size: 14px;
+            }
+
+            #chat-view {
+                inset: 0;
+            }
+            #chat-header {
+                padding: 10px 12px;
+            }
+            #chat-messages {
+                padding: 12px 12px;
+            }
+            .msg {
+                max-width: 86%;
+                padding: 9px 12px;
+            }
+            .file-card {
+                min-width: 170px;
+            }
+
+            #chat-input {
+                flex-wrap: wrap;
+                padding: 10px;
+                gap: 8px;
+            }
+            #chat-sender {
+                order: 1;
+                flex: 1 1 auto;
+                max-width: none;
+                font-size: 16px;
+                padding: 8px 10px;
+            }
+            #btn-attach-label {
+                order: 2;
+                width: 40px;
+                height: 40px;
+            }
+            #chat-text {
+                order: 3;
+                flex: 1 1 calc(100% - 86px);
+                font-size: 16px;
+                padding: 10px 14px;
+            }
+            #btn-send-msg {
+                order: 4;
+                padding: 10px 16px;
+                font-size: 15px;
+            }
+        }
     </style>
 </head>
 <body>
 
+<div id="sidebar-backdrop" onclick="toggleSidebar(false)"></div>
+
 <div id="sidebar">
-    <div id="sidebar-header">Projects</div>
+    <div id="sidebar-header">
+        <div class="brand-title">
+            <span class="brand-dot"></span>
+            <span>Projects</span>
+        </div>
+        <button id="btn-close-sidebar" onclick="toggleSidebar(false)" aria-label="Close menu">×</button>
+    </div>
+    <div id="sidebar-role-badge">
+        <span>Active Role</span>
+        <span id="sidebar-role-value">TL</span>
+    </div>
     <div id="project-list"></div>
     <button id="btn-add-project">+ New Project</button>
 </div>
 
 <div id="main-content">
+    <div id="mobile-bar">
+        <button class="mobile-btn" onclick="toggleSidebar(true)" aria-label="Open projects">☰ Projects</button>
+        <div id="mobile-project-title">Project</div>
+        <button class="mobile-btn" onclick="toggleScheduleCollapse()" aria-label="Toggle schedule">📅</button>
+    </div>
+
     <div id="floating-schedule">
         <div id="schedule-header">
-            <span>SUBMISSION SCHEDULE</span>
-            <span style="opacity:0.5">⠿</span>
+            <span id="schedule-header-title">SUBMISSION SCHEDULE</span>
+            <div class="schedule-controls">
+                <button id="btn-toggle-schedule" onclick="event.stopPropagation(); toggleScheduleCollapse();" title="Minimize / Expand">−</button>
+                <span style="opacity:0.5; flex-shrink:0;">⠿</span>
+            </div>
         </div>
         <div id="schedule-content" contenteditable="true" onblur="saveSchedule()"></div>
     </div>
@@ -122,7 +779,7 @@
 
     <div id="chat-view">
         <div id="chat-header">
-            <button onclick="closeChat()" style="margin-right:10px;background:none;border:none;color:white;font-size:20px;cursor:pointer;">←</button>
+            <button id="btn-chat-back" onclick="closeChat()" title="Back to project tree">←</button>
             <span id="chat-title"></span>
         </div>
         <div id="chat-messages"></div>
@@ -131,29 +788,34 @@
             <div id="upload-progress-bar"><div id="upload-progress-fill"></div></div>
         </div>
         <div id="chat-input">
+            <select id="chat-sender" title="Select who is sending this message" onchange="onSenderChange()"></select>
             <input type="file" id="chat-file" style="display: none;" />
-            <label for="chat-file" title="Attach file" style="cursor: pointer; color: #54656f; display:flex; align-items:center;">
-                <svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" stroke-width="2" fill="none"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path></svg>
+            <label id="btn-attach-label" for="chat-file" title="Attach file">
+                <svg viewBox="0 0 24 24" width="21" height="21" stroke="currentColor" stroke-width="2" fill="none"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path></svg>
             </label>
             <input id="chat-text" placeholder="Type message..." onkeypress="if(event.key==='Enter') sendMsg()"/>
-            <button onclick="sendMsg()" style="cursor:pointer; padding: 8px 15px; border-radius: 20px; border: none; background: var(--accent-green); color: white;">Send</button>
+            <button id="btn-send-msg" onclick="sendMsg()">Send</button>
         </div>
     </div>
 </div>
 
 <div id="context-menu">
-    <button id="btn-branch">New Child Branch</button>
-    <button id="btn-sibling">New Sibling Branch</button>
-    <button id="btn-open">Open Chat</button>
-    <button id="btn-new-root">Create Another Root</button>
-    <button id="btn-delete" class="delete-btn">Delete Branch</button>
+    <button id="btn-branch">➕ New Child Branch</button>
+    <button id="btn-sibling">↕️ New Sibling Branch</button>
+    <button id="btn-open">💬 Open Chat</button>
+    <button id="btn-new-root">🌿 Create Another Root</button>
+    <button id="btn-delete" class="delete-btn">🗑 Delete Branch</button>
 </div>
 
 <div id="toast"></div>
 
 <script>
 // --- CONFIG & STATE ---
-const nodeW = 110; const nodeH = 34; const gap = 170;
+const nodeW = 116; const nodeH = 38; const gap = 175;
+const MAX_ROLE_COUNT = 20;
+const SENDER_STORAGE_KEY = "project-tracker:sender";
+const SENDER_COOKIE_NAME = "project_tracker_sender";
+
 let projects = [];
 let activeProjectIdx = 0;
 let activeRootId = null;
@@ -162,18 +824,148 @@ let currentNodeId = null;
 
 const DEFAULT_PROJECTS = [{
     name: "Main Project",
+    createdAt: Date.now(),
     treeData: { id: "Super", isSuper: true, children: [{ name: "Main Project", id: "r1", isRoot: true, children: [] }] }
 }];
 
 // --- INITIALIZATION ---
 document.addEventListener("DOMContentLoaded", () => {
+    initSenderSelector();
     const floatEl = document.getElementById("floating-schedule");
-    const headerEl = document.getElementById("schedule-header");
-    if (floatEl && headerEl) {
+    if (floatEl) {
         dragElement(floatEl);
+        // Start collapsed on narrow mobile screens so tree & chat stay clear
+        if (window.innerWidth <= 768) {
+            setScheduleCollapsed(true);
+        }
     }
     loadProjects();
 });
+
+// --- MOBILE SIDEBAR & SCHEDULE TOGGLES ---
+function toggleSidebar(open) {
+    const sidebar = document.getElementById("sidebar");
+    const backdrop = document.getElementById("sidebar-backdrop");
+    if (!sidebar || !backdrop) return;
+    const shouldOpen = typeof open === "boolean" ? open : !sidebar.classList.contains("open");
+    sidebar.classList.toggle("open", shouldOpen);
+    backdrop.classList.toggle("open", shouldOpen);
+}
+
+function setScheduleCollapsed(collapsed) {
+    const el = document.getElementById("floating-schedule");
+    const btn = document.getElementById("btn-toggle-schedule");
+    if (!el || !btn) return;
+    el.classList.toggle("collapsed", collapsed);
+    btn.textContent = collapsed ? "+" : "−";
+    btn.title = collapsed ? "Expand schedule" : "Minimize schedule";
+}
+
+function toggleScheduleCollapse() {
+    const el = document.getElementById("floating-schedule");
+    if (!el) return;
+    setScheduleCollapsed(!el.classList.contains("collapsed"));
+}
+
+// --- SENDER / ROLE CACHE (localStorage + Cookie fallback) ---
+function readSenderFromCache() {
+    try {
+        const ls = localStorage.getItem(SENDER_STORAGE_KEY);
+        if (ls) return ls;
+    } catch (e) {}
+
+    try {
+        const match = document.cookie.match(new RegExp("(?:^|; )" + SENDER_COOKIE_NAME + "=([^;]*)"));
+        if (match && match[1]) return decodeURIComponent(match[1]);
+    } catch (e) {}
+
+    return null;
+}
+
+function writeSenderToCache(sender) {
+    try {
+        localStorage.setItem(SENDER_STORAGE_KEY, sender);
+    } catch (e) {}
+
+    try {
+        const maxAge = 60 * 60 * 24 * 365; // 1 year
+        document.cookie = `${SENDER_COOKIE_NAME}=${encodeURIComponent(sender)}; max-age=${maxAge}; path=/; SameSite=Lax`;
+    } catch (e) {}
+}
+
+function initSenderSelector() {
+    const sel = document.getElementById("chat-sender");
+    if (!sel) return;
+    sel.innerHTML = "";
+
+    const primaryGroup = document.createElement("optgroup");
+    primaryGroup.label = "Leads";
+    ["TL", "PM"].forEach(role => {
+        const opt = document.createElement("option");
+        opt.value = role;
+        opt.textContent = role;
+        primaryGroup.appendChild(opt);
+    });
+    sel.appendChild(primaryGroup);
+
+    const detailerGroup = document.createElement("optgroup");
+    detailerGroup.label = "Detailers";
+    for (let i = 1; i <= MAX_ROLE_COUNT; i++) {
+        const opt = document.createElement("option");
+        opt.value = `Detailer#${i}`;
+        opt.textContent = `Detailer#${i}`;
+        detailerGroup.appendChild(opt);
+    }
+    sel.appendChild(detailerGroup);
+
+    const estimatorGroup = document.createElement("optgroup");
+    estimatorGroup.label = "Estimators";
+    for (let i = 1; i <= MAX_ROLE_COUNT; i++) {
+        const opt = document.createElement("option");
+        opt.value = `Estimator#${i}`;
+        opt.textContent = `Estimator#${i}`;
+        estimatorGroup.appendChild(opt);
+    }
+    sel.appendChild(estimatorGroup);
+
+    let saved = "TL";
+    const cached = readSenderFromCache();
+    if (cached && Array.from(sel.options).some(o => o.value === cached)) {
+        saved = cached;
+    }
+
+    sel.value = saved;
+    writeSenderToCache(saved);
+    updateSenderSelectStyle();
+}
+
+function getCurrentSender() {
+    const sel = document.getElementById("chat-sender");
+    return (sel && sel.value) ? sel.value : (readSenderFromCache() || "TL");
+}
+
+function onSenderChange() {
+    const sender = getCurrentSender();
+    writeSenderToCache(sender);
+    updateSenderSelectStyle();
+    showToast(`Role saved: ${sender}`);
+}
+
+function getRoleClass(sender) {
+    const normalized = String(sender || "").trim().toUpperCase();
+    if (normalized === "PM" || normalized.startsWith("PM ")) return "pm";
+    if (normalized === "TL" || normalized.startsWith("TL ")) return "tl";
+    return "detailer";
+}
+
+function updateSenderSelectStyle() {
+    const sel = document.getElementById("chat-sender");
+    const badge = document.getElementById("sidebar-role-value");
+    if (!sel) return;
+    sel.classList.remove("role-pm", "role-tl", "role-detailer");
+    sel.classList.add(`role-${getRoleClass(sel.value)}`);
+    if (badge) badge.textContent = sel.value;
+}
 
 // --- API & PERSISTENCE ---
 async function apiGetProjects() {
@@ -195,18 +987,56 @@ async function apiSaveProjects() {
     if (!res.ok) throw new Error(`Save failed with status: ${res.status}`);
 }
 
+function getOrderedSidebarEntries() {
+    const indexedProjects = projects.map((project, idx) => ({ project, idx }));
+    indexedProjects.sort((a, b) => {
+        const aTime = typeof a.project.createdAt === "number" ? a.project.createdAt : null;
+        const bTime = typeof b.project.createdAt === "number" ? b.project.createdAt : null;
+        if (aTime !== null && bTime !== null) return bTime - aTime;
+        if (aTime !== null) return -1;
+        if (bTime !== null) return 1;
+        return b.idx - a.idx;
+    });
+
+    const entries = [];
+    indexedProjects.forEach(({ project, idx }) => {
+        const roots = (project.treeData && Array.isArray(project.treeData.children))
+            ? project.treeData.children
+            : [];
+        const indexedRoots = roots.map((root, rIdx) => ({ root, rIdx }));
+        indexedRoots.sort((a, b) => {
+            const aTime = typeof a.root.createdAt === "number" ? a.root.createdAt : null;
+            const bTime = typeof b.root.createdAt === "number" ? b.root.createdAt : null;
+            if (aTime !== null && bTime !== null) return bTime - aTime;
+            if (aTime !== null) return -1;
+            if (bTime !== null) return 1;
+            return b.rIdx - a.rIdx;
+        });
+        indexedRoots.forEach(({ root }) => {
+            entries.push({ project, idx, root });
+        });
+    });
+    return entries;
+}
+
 async function loadProjects() {
     try {
         const data = await apiGetProjects();
         projects = (Array.isArray(data.projects) && data.projects.length > 0) ? data.projects : DEFAULT_PROJECTS;
-        activeProjectIdx = 0;
-        activeRootId = projects[0]?.treeData?.children[0]?.id || "r1";
+        const entries = getOrderedSidebarEntries();
+        if (entries.length > 0) {
+            activeProjectIdx = entries[0].idx;
+            activeRootId = entries[0].root.id;
+        } else {
+            activeProjectIdx = 0;
+            activeRootId = projects[0]?.treeData?.children?.[0]?.id || "r1";
+        }
         renderSidebar(); updateTree(); loadSchedule();
     } catch (e) {
         console.error("Critical error loading projects:", e);
         projects = DEFAULT_PROJECTS;
         activeProjectIdx = 0; activeRootId = "r1";
-        renderSidebar(); updateTree();
+        renderSidebar(); updateTree(); updateScheduleHeader();
     }
 }
 
@@ -220,22 +1050,46 @@ async function persistProjects() {
 }
 
 // --- SCHEDULE LOGIC ---
+function getActiveRootName() {
+    const project = projects[activeProjectIdx];
+    const rootNode = project?.treeData?.children?.find(c => c.id === activeRootId);
+    return rootNode ? rootNode.name : "";
+}
+
+function updateScheduleHeader() {
+    const titleEl = document.getElementById("schedule-header-title");
+    const mobileTitle = document.getElementById("mobile-project-title");
+    const rootName = getActiveRootName();
+    if (titleEl) {
+        titleEl.textContent = rootName ? `SCHEDULE — ${rootName}` : "SUBMISSION SCHEDULE";
+    }
+    if (mobileTitle) {
+        mobileTitle.textContent = rootName || "Projects";
+    }
+}
+
 async function loadSchedule() {
+    updateScheduleHeader();
     if (!activeRootId) return;
+    const requestedRootId = activeRootId;
     try {
-        const res = await fetch(`/api/schedule?projectId=${activeRootId}`);
+        const res = await fetch(`/api/schedule?projectId=${encodeURIComponent(requestedRootId)}`);
         if (!res.ok) throw new Error("Schedule load failed");
         const data = await res.json();
+        if (activeRootId !== requestedRootId) return;
         document.getElementById("schedule-content").innerText = data.content || "";
     } catch (e) {
-        document.getElementById("schedule-content").innerText = "";
+        if (activeRootId === requestedRootId) {
+            document.getElementById("schedule-content").innerText = "";
+        }
     }
 }
 
 async function saveSchedule() {
+    if (!activeRootId) return;
     const content = document.getElementById("schedule-content").innerText;
     try {
-        const res = await fetch(`/api/schedule?projectId=${activeRootId}`, {
+        const res = await fetch(`/api/schedule?projectId=${encodeURIComponent(activeRootId)}`, {
             method: "POST", headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ content })
         });
@@ -249,9 +1103,48 @@ async function saveSchedule() {
 
 // --- TREE LOGIC (D3) ---
 const svg = d3.select("#tree-container").append("svg");
+const defs = svg.append("defs");
+const filter = defs.append("filter")
+    .attr("id", "neu-node-shadow")
+    .attr("x", "-20%").attr("y", "-20%")
+    .attr("width", "145%").attr("height", "155%");
+filter.append("feDropShadow")
+    .attr("dx", "3").attr("dy", "4")
+    .attr("stdDeviation", "4")
+    .attr("flood-color", "#0b2238")
+    .attr("flood-opacity", "0.42");
+
 const g = svg.append("g");
-svg.call(d3.zoom().scaleExtent([0.3, 3]).on("zoom", e => g.attr("transform", e.transform)));
-const tree = d3.tree().nodeSize([60, gap]);
+const zoom = d3.zoom().scaleExtent([0.3, 3]).on("zoom", e => g.attr("transform", e.transform));
+svg.call(zoom);
+const tree = d3.tree().nodeSize([66, gap]);
+
+function centerTree() {
+    const container = document.getElementById("tree-container");
+    if (!container) return;
+    const w = container.clientWidth || window.innerWidth;
+    const h = container.clientHeight || window.innerHeight;
+    const startX = w <= 768 ? 90 : 140;
+    const startY = h / 2;
+    svg.call(zoom.transform, d3.zoomIdentity.translate(startX, startY).scale(w <= 768 ? 0.88 : 1));
+}
+
+function showContextMenuAt(clientX, clientY) {
+    const menu = document.getElementById("context-menu");
+    menu.style.display = "block";
+    const menuRect = menu.getBoundingClientRect();
+    const pad = 10;
+    let left = clientX;
+    let top = clientY;
+    if (left + menuRect.width + pad > window.innerWidth) {
+        left = Math.max(pad, window.innerWidth - menuRect.width - pad);
+    }
+    if (top + menuRect.height + pad > window.innerHeight) {
+        top = Math.max(pad, window.innerHeight - menuRect.height - pad);
+    }
+    menu.style.left = left + "px";
+    menu.style.top = top + "px";
+}
 
 function updateTree() {
     if (!projects.length) return;
@@ -270,20 +1163,27 @@ function updateTree() {
 
     const node = g.selectAll(".node").data(nodes, d => d.data.id);
     node.exit().remove();
-    const enter = node.enter().append("g").attr("class", "node").on("click", (e, d) => {
-        e.stopPropagation(); selectedNode = d;
-        const menu = document.getElementById("context-menu");
-        menu.style.display = "block"; menu.style.left = e.pageX + "px"; menu.style.top = e.pageY + "px";
+    const enter = node.enter().append("g").attr("class", d => `node ${d.data.isRoot ? "is-root" : ""}`).on("click", (e, d) => {
+        e.stopPropagation();
+        selectedNode = d;
         document.getElementById("btn-new-root").style.display = d.data.isRoot ? "block" : "none";
         document.getElementById("btn-sibling").style.display = d.data.isRoot ? "none" : "block";
+        showContextMenuAt(e.clientX, e.clientY);
     });
     enter.append("rect").attr("width", nodeW).attr("height", nodeH).attr("x", -nodeW/2).attr("y", -nodeH/2);
     enter.append("text").attr("text-anchor", "middle").attr("dy", ".35em");
-    enter.merge(node).attr("transform", d => `translate(${d.y},${d.x})`).select("text").text(d => d.data.name);
+    enter.merge(node)
+        .attr("class", d => `node ${d.data.isRoot ? "is-root" : ""}`)
+        .attr("transform", d => `translate(${d.y},${d.x})`)
+        .select("text")
+        .text(d => d.data.name.length > 14 ? d.data.name.slice(0, 13) + "…" : d.data.name);
+
+    centerTree();
 }
 
 // --- CONTEXT MENU HANDLERS ---
 document.getElementById("btn-branch").onclick = async () => {
+    document.getElementById("context-menu").style.display = "none";
     const name = prompt("Branch Name:"); if (!name) return;
     const realNode = findNodeById(projects[activeProjectIdx].treeData, selectedNode.data.id);
     if (!realNode.children) realNode.children = [];
@@ -292,6 +1192,7 @@ document.getElementById("btn-branch").onclick = async () => {
 };
 
 document.getElementById("btn-sibling").onclick = async () => {
+    document.getElementById("context-menu").style.display = "none";
     if (!selectedNode.parent) return;
     const name = prompt("Sibling Name:"); if (!name) return;
     const parentNode = findNodeById(projects[activeProjectIdx].treeData, selectedNode.parent.data.id);
@@ -300,14 +1201,17 @@ document.getElementById("btn-sibling").onclick = async () => {
 };
 
 document.getElementById("btn-new-root").onclick = async () => {
+    document.getElementById("context-menu").style.display = "none";
     const name = prompt("New Root Name:"); if (!name) return;
-    const newRoot = { name, id: makeId("root"), isRoot: true, children: [] };
-    projects[activeProjectIdx].treeData.children.push(newRoot);
+    const newRoot = { name, id: makeId("root"), isRoot: true, createdAt: Date.now(), children: [] };
+    projects[activeProjectIdx].treeData.children.unshift(newRoot);
     activeRootId = newRoot.id;
-    renderSidebar(); updateTree(); await persistProjects();
+    closeChat();
+    renderSidebar(); updateTree(); loadSchedule(); await persistProjects();
 };
 
 document.getElementById("btn-delete").onclick = async () => {
+    document.getElementById("context-menu").style.display = "none";
     if (selectedNode.data.isRoot) return showToast("Cannot delete project root");
     if (!confirm("Delete this branch?")) return;
     const parent = findNodeById(projects[activeProjectIdx].treeData, selectedNode.parent.data.id);
@@ -318,9 +1222,22 @@ document.getElementById("btn-delete").onclick = async () => {
 document.getElementById("btn-add-project").onclick = async () => {
     const name = prompt("Project Name:"); if (!name) return;
     const id = makeId("proj");
-    projects.push({ name, treeData: { id: `s_${id}`, isSuper: true, children: [{ name, id: `r_${id}`, isRoot: true, children: [] }] } });
-    activeProjectIdx = projects.length - 1;
-    activeRootId = projects[activeProjectIdx].treeData.children[0].id;
+    const now = Date.now();
+    projects.unshift({
+        name,
+        createdAt: now,
+        treeData: {
+            id: `s_${id}`,
+            isSuper: true,
+            children: [{ name, id: `r_${id}`, isRoot: true, createdAt: now, children: [] }]
+        }
+    });
+    activeProjectIdx = 0;
+    activeRootId = projects[0].treeData.children[0].id;
+    closeChat();
+    toggleSidebar(false);
+    selectedNode = null;
+    document.getElementById("context-menu").style.display = "none";
     renderSidebar(); updateTree(); loadSchedule();
     await persistProjects();
 };
@@ -330,8 +1247,10 @@ document.getElementById("btn-open").onclick = () => {
     currentNodeId = selectedNode.data.id;
     document.getElementById("chat-title").innerText = selectedNode.data.name;
     document.getElementById("chat-messages").innerHTML = "";
+    document.getElementById("context-menu").style.display = "none";
     loadChatMessages(currentNodeId);
     document.getElementById("chat-view").style.display = "flex";
+    updateScheduleHeader();
 };
 
 async function loadChatMessages(nodeId) {
@@ -339,6 +1258,7 @@ async function loadChatMessages(nodeId) {
         const res = await fetch(`/api/chat?nodeId=${encodeURIComponent(nodeId)}`);
         if (!res.ok) throw new Error("Failed to load chat");
         const data = await res.json();
+        if (currentNodeId !== nodeId) return;
         if (data.messages) {
             data.messages.forEach(m => {
                 const msg = typeof m === 'string' ? JSON.parse(m) : m;
@@ -353,14 +1273,16 @@ async function sendMsg() {
     const text = input.value.trim();
     if (!text || !currentNodeId) return;
 
-    appendMessageToUI({ text });
+    const sender = getCurrentSender();
+    writeSenderToCache(sender);
+    appendMessageToUI({ text, sender, timestamp: Date.now() });
     input.value = "";
 
     try {
         const res = await fetch(`/api/chat?nodeId=${encodeURIComponent(currentNodeId)}`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ text })
+            body: JSON.stringify({ text, sender })
         });
         if (!res.ok) throw new Error("Network error saving message");
     } catch (e) {
@@ -395,6 +1317,9 @@ document.getElementById("chat-file").onchange = async (e) => {
     const file = e.target.files[0];
     if (!file || !currentNodeId || !activeRootId) return;
 
+    const sender = getCurrentSender();
+    writeSenderToCache(sender);
+    const targetNodeId = currentNodeId;
     const progressWrap = document.getElementById("upload-progress-wrap");
     const progressLabel = document.getElementById("upload-progress-label");
     const progressFill = document.getElementById("upload-progress-fill");
@@ -404,14 +1329,13 @@ document.getElementById("chat-file").onchange = async (e) => {
     progressFill.style.width = "0%";
 
     try {
-        // 1. Get short-lived presigned PUT URL from Hono
         const presignRes = await fetch("/api/files/presign", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
                 fileName: file.name,
                 fileType: file.type || "application/octet-stream",
-                nodeId: currentNodeId,
+                nodeId: targetNodeId,
                 projectId: activeRootId
             })
         });
@@ -420,13 +1344,11 @@ document.getElementById("chat-file").onchange = async (e) => {
             throw new Error(presignData.error || "Failed to get upload URL");
         }
 
-        // 2. Upload file bytes directly from browser to Backblaze B2
         await uploadToPresignedUrl(presignData.uploadUrl, file, (pct) => {
             progressLabel.innerText = `Uploading ${file.name}... ${pct}%`;
             progressFill.style.width = `${pct}%`;
         });
 
-        // 3. Save metadata & post attachment message to chat
         const saveRes = await fetch("/api/files", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -436,8 +1358,9 @@ document.getElementById("chat-file").onchange = async (e) => {
                 fileName: file.name,
                 fileSize: file.size,
                 fileType: file.type || "application/octet-stream",
-                nodeId: currentNodeId,
-                projectId: activeRootId
+                nodeId: targetNodeId,
+                projectId: activeRootId,
+                sender
             })
         });
         const saveData = await saveRes.json();
@@ -445,7 +1368,9 @@ document.getElementById("chat-file").onchange = async (e) => {
             throw new Error(saveData.error || "Failed to save file metadata");
         }
 
-        appendMessageToUI(saveData.message);
+        if (currentNodeId === targetNodeId) {
+            appendMessageToUI(saveData.message);
+        }
         showToast("Upload complete!");
     } catch (err) {
         console.error("Upload process failed:", err);
@@ -493,8 +1418,18 @@ async function deleteFile(fileId, bubbleEl, btn) {
 }
 
 function appendMessageToUI(msg) {
+    const sender = msg.sender && msg.sender !== "Anonymous" ? msg.sender : "";
+    const roleClass = getRoleClass(sender);
+
     const div = document.createElement("div");
-    div.className = "msg";
+    div.className = `msg msg-${roleClass}`;
+
+    if (sender) {
+        const senderEl = document.createElement("div");
+        senderEl.className = "msg-sender";
+        senderEl.textContent = sender;
+        div.appendChild(senderEl);
+    }
 
     if (msg.type === "file" && msg.fileId) {
         const card = document.createElement("div");
@@ -543,14 +1478,16 @@ function appendMessageToUI(msg) {
         card.appendChild(actions);
         div.appendChild(card);
     } else {
-        // Backwards-compatible text / legacy Drive link rendering (escaped safely)
+        const bodyEl = document.createElement("div");
+        bodyEl.className = "msg-body";
         const safeText = escapeHtml(msg.text || "");
         const urlRegex = /(https?:\/\/[^\s]+)/g;
         let formattedText = safeText.replace(urlRegex, (url) => {
             return `<br><a href="${url}" target="_blank" rel="noopener" style="color: var(--bg-blue); text-decoration: underline; font-weight: bold; word-break: break-all;">View Attachment</a>`;
         });
         formattedText = formattedText.replace(/\n/g, "<br>");
-        div.innerHTML = formattedText;
+        bodyEl.innerHTML = formattedText;
+        div.appendChild(bodyEl);
     }
 
     const container = document.getElementById("chat-messages");
@@ -558,7 +1495,10 @@ function appendMessageToUI(msg) {
     container.scrollTop = container.scrollHeight;
 }
 
-function closeChat() { document.getElementById("chat-view").style.display = "none"; }
+function closeChat() {
+    document.getElementById("chat-view").style.display = "none";
+    currentNodeId = null;
+}
 
 // --- HELPERS ---
 function makeId(p) { return `${p}_${Math.random().toString(36).slice(2,9)}`; }
@@ -591,38 +1531,95 @@ function findNodeById(node, id) {
 function renderSidebar() {
     const list = document.getElementById("project-list");
     list.innerHTML = "";
-    projects.forEach((p, idx) => {
-        p.treeData.children.forEach(root => {
-            const item = document.createElement("div");
-            item.className = `root-item ${root.id === activeRootId && idx === activeProjectIdx ? "active" : ""}`;
-            item.innerText = `↳ ${root.name}`;
-            item.onclick = () => { activeProjectIdx = idx; activeRootId = root.id; renderSidebar(); updateTree(); loadSchedule(); };
-            list.appendChild(item);
-        });
+    const entries = getOrderedSidebarEntries();
+    entries.forEach(({ idx, root }) => {
+        const item = document.createElement("div");
+        item.className = `root-item ${root.id === activeRootId && idx === activeProjectIdx ? "active" : ""}`;
+        item.innerText = `↳ ${root.name}`;
+        item.onclick = () => {
+            closeChat();
+            toggleSidebar(false);
+            document.getElementById("context-menu").style.display = "none";
+            selectedNode = null;
+            activeProjectIdx = idx;
+            activeRootId = root.id;
+            renderSidebar();
+            updateTree();
+            loadSchedule();
+        };
+        list.appendChild(item);
     });
 }
 
+let toastTimer = null;
 function showToast(text) {
     const t = document.getElementById("toast");
-    t.innerText = text; t.style.display = "block";
-    setTimeout(() => t.style.display = "none", 3000);
+    t.innerText = text;
+    t.style.display = "block";
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { t.style.display = "none"; }, 2600);
 }
 
+// Mouse + Touch draggable floating schedule clamped inside main content
 function dragElement(elmnt) {
-    let p1 = 0, p2 = 0, p3 = 0, p4 = 0;
+    let startX = 0, startY = 0;
     const header = document.getElementById("schedule-header");
-    header.onmousedown = (e) => {
-        e.preventDefault(); p3 = e.clientX; p4 = e.clientY;
-        document.onmouseup = () => { document.onmouseup = null; document.onmousemove = null; };
-        document.onmousemove = (e) => {
-            e.preventDefault();
-            p1 = p3 - e.clientX; p2 = p4 - e.clientY;
-            p3 = e.clientX; p4 = e.clientY;
-            elmnt.style.top = (elmnt.offsetTop - p2) + "px";
-            elmnt.style.left = (elmnt.offsetLeft - p1) + "px";
-            elmnt.style.right = "auto";
+    const parent = document.getElementById("main-content");
+
+    function startDrag(clientX, clientY) {
+        startX = clientX;
+        startY = clientY;
+    }
+
+    function moveDrag(clientX, clientY) {
+        const dx = startX - clientX;
+        const dy = startY - clientY;
+        startX = clientX;
+        startY = clientY;
+
+        const maxLeft = Math.max(0, parent.clientWidth - elmnt.offsetWidth);
+        const maxTop = Math.max(0, parent.clientHeight - elmnt.offsetHeight);
+        const nextLeft = Math.min(maxLeft, Math.max(0, elmnt.offsetLeft - dx));
+        const nextTop = Math.min(maxTop, Math.max(0, elmnt.offsetTop - dy));
+
+        elmnt.style.top = nextTop + "px";
+        elmnt.style.left = nextLeft + "px";
+        elmnt.style.right = "auto";
+    }
+
+    header.addEventListener("mousedown", (e) => {
+        if (e.target.closest("#btn-toggle-schedule")) return;
+        e.preventDefault();
+        startDrag(e.clientX, e.clientY);
+        const onMove = (ev) => { ev.preventDefault(); moveDrag(ev.clientX, ev.clientY); };
+        const onUp = () => {
+            document.removeEventListener("mousemove", onMove);
+            document.removeEventListener("mouseup", onUp);
         };
-    };
+        document.addEventListener("mousemove", onMove);
+        document.addEventListener("mouseup", onUp);
+    });
+
+    header.addEventListener("touchstart", (e) => {
+        if (e.target.closest("#btn-toggle-schedule")) return;
+        const touch = e.touches[0];
+        if (!touch) return;
+        startDrag(touch.clientX, touch.clientY);
+        const onMove = (ev) => {
+            const t = ev.touches[0];
+            if (!t) return;
+            ev.preventDefault();
+            moveDrag(t.clientX, t.clientY);
+        };
+        const onEnd = () => {
+            document.removeEventListener("touchmove", onMove);
+            document.removeEventListener("touchend", onEnd);
+            document.removeEventListener("touchcancel", onEnd);
+        };
+        document.addEventListener("touchmove", onMove, { passive: false });
+        document.addEventListener("touchend", onEnd);
+        document.addEventListener("touchcancel", onEnd);
+    }, { passive: true });
 }
 
 window.onclick = (e) => {
@@ -630,6 +1627,11 @@ window.onclick = (e) => {
         document.getElementById("context-menu").style.display = "none";
     }
 };
+window.addEventListener("resize", () => {
+    if (window.innerWidth > 768) {
+        toggleSidebar(false);
+    }
+});
 </script>
 </body>
 </html>
