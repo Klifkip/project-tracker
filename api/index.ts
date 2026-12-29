@@ -102,9 +102,14 @@ function presignB2Url(
     ...Object.entries(extraQuery),
   ]
 
+  // AWS SigV4 requires strict ASCII/code-point ordering (not localeCompare, which sorts lowercase before uppercase)
   const canonicalQueryString = queryParams
     .map(([k, v]) => [rfc3986Encode(k), rfc3986Encode(v)] as [string, string])
-    .sort(([a, av], [b, bv]) => (a === b ? av.localeCompare(bv) : a.localeCompare(b)))
+    .sort(([a, av], [b, bv]) => {
+      if (a !== b) return a < b ? -1 : 1
+      if (av !== bv) return av < bv ? -1 : 1
+      return 0
+    })
     .map(([k, v]) => `${k}=${v}`)
     .join('&')
 
