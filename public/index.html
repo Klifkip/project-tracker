@@ -968,20 +968,6 @@
                 font-size: 15px;
             }
         }
-
-        #btn-escalate-project {
-            margin: 0 14px 12px;
-            border: 1px solid rgba(217, 48, 37, 0.45);
-            background: rgba(217, 48, 37, 0.14);
-            color: #fecaca;
-            border-radius: 10px;
-            padding: 8px 10px;
-            font-size: 12px;
-            font-weight: 600;
-            cursor: pointer;
-            transition: background 0.15s ease;
-        }
-        #btn-escalate-project:hover { background: rgba(217, 48, 37, 0.28); }
     </style>
 </head>
 <body>
@@ -1000,7 +986,6 @@
         <span>Active Role</span>
         <span id="sidebar-role-value">TL</span>
     </div>
-    <button id="btn-escalate-project" onclick="escalateActiveProject()" title="Email escalation alert for active project">🚨 Escalate Project</button>
     <div id="project-list"></div>
     <button id="btn-add-project">+ New Project</button>
 </div>
@@ -2442,30 +2427,6 @@ window.addEventListener("orientationchange", () => {
     setTimeout(clampSchedulePosition, 120);
 });
 
-async function escalateActiveProject() {
-    const projectName = getActiveRootName() || "Project";
-    const reason = window.prompt(`Escalate "${projectName}" — optional note for email alert:`, "");
-    if (reason === null) return;
-
-    try {
-        const res = await fetch("/api/notify/escalate", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                projectId: activeRootId || "project",
-                projectName,
-                actor: getCurrentSender(),
-                reason: reason.trim()
-            })
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.ok) throw new Error(data.error || "Escalation failed");
-        showToast(data.emailed ? `Escalation email sent for "${projectName}"` : "Escalation logged (email env vars not set)");
-    } catch (err) {
-        console.error("Escalate error:", err);
-        showToast(err?.message || "Failed to send escalation");
-    }
-}
 
 // Strip formatting on paste so Schedule & Project Info stay clean and match the neumorphic surface
 ["schedule-content", "project-info-content"].forEach((id) => {
