@@ -404,6 +404,17 @@
             pointer-events: none;
             white-space: pre-wrap;
         }
+        #schedule-content *,
+        #project-info-content * {
+            background: transparent !important;
+            background-color: transparent !important;
+            color: inherit !important;
+            font-family: inherit !important;
+            font-size: inherit !important;
+            line-height: inherit !important;
+            margin: 0 !important;
+            padding: 0 !important;
+        }
 
         /* --- CONTEXT MENU --- */
         #context-menu {
@@ -2455,6 +2466,25 @@ async function escalateActiveProject() {
         showToast(err?.message || "Failed to send escalation");
     }
 }
+
+// Strip formatting on paste so Schedule & Project Info stay clean and match the neumorphic surface
+["schedule-content", "project-info-content"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener("paste", (e) => {
+        e.preventDefault();
+        const text = (e.clipboardData || window.clipboardData)?.getData("text/plain") || "";
+        if (document.queryCommandSupported && document.queryCommandSupported("insertText")) {
+            document.execCommand("insertText", false, text);
+        } else {
+            const sel = window.getSelection();
+            if (!sel || !sel.rangeCount) return;
+            sel.deleteFromDocument();
+            sel.getRangeAt(0).insertNode(document.createTextNode(text));
+            sel.collapseToEnd();
+        }
+    });
+});
 </script>
 </body>
 </html>
