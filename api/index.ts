@@ -198,13 +198,9 @@ function formatScheduleForEmail(rawContent: string): string {
       const parts: string[] = []
       const sched = String(parsed.schedule || '').trim()
       const info = String(parsed.projectInfo || '').trim()
-      if (sched) parts.push(`Submittal Schedule:
-${sched}`)
-      if (info) parts.push(`Project Info:
-${info}`)
-      return parts.join('
-
-')
+      if (sched) parts.push(`Submittal Schedule:\n${sched}`)
+      if (info) parts.push(`Project Info:\n${info}`)
+      return parts.join('\n\n')
     }
   } catch {
     // Plain-text legacy schedule format
@@ -512,9 +508,7 @@ const handleScheduleSave = async (c: any) => {
     const preview = nextSummary.length > 1000 ? `${nextSummary.slice(0, 1000)}...` : nextSummary
     await notifyEmail(
       `[Project Tracker] Schedule / Info Updated — ${label}`,
-      `${actor} updated submittal schedule / project info for ${label}.
-
-${preview}`
+      `${actor} updated submittal schedule / project info for ${label}.\n\n${preview}`
     )
   }
 
@@ -716,11 +710,7 @@ app.post('/api/files', async (c) => {
 
   await notifyEmail(
     `[Project Tracker] Submittal Uploaded — ${fileName}`,
-    `${chatMessage.sender} uploaded a new file.
-
-File: ${fileName} (${formatBytes(metadata.fileSize)})
-Project ID: ${projectId}
-Node ID: ${nodeId}`
+    `${chatMessage.sender} uploaded a new file.\n\nFile: ${fileName} (${formatBytes(metadata.fileSize)})\nProject ID: ${projectId}\nNode ID: ${nodeId}`
   )
 
   return c.json({
@@ -831,9 +821,7 @@ app.post('/api/notify/escalate', async (c) => {
 
   const sent = await notifyEmail(
     `[URGENT] Project Escalated — ${projectName}`,
-    `${actor} escalated ${projectName} for urgent review.${reason ? `
-
-Note: ${reason}` : ''}`
+    `${actor} escalated ${projectName} for urgent review.${reason ? `\n\nNote: ${reason}` : ''}`
   )
 
   return c.json({ ok: true, emailed: sent })
