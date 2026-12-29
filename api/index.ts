@@ -207,6 +207,7 @@ app.get('/api/health', async (c) => {
     redisConfigured,
     redisStatus,
     b2Configured,
+    deletePinCustom: Boolean(getEnv('DELETE_PIN')),
   })
 })
 
@@ -224,6 +225,38 @@ interface FileMetadata {
 
 function sanitizeFileName(name: string): string {
   return name.replace(/[^a-zA-Z0-9._-]/g, '_')
+}
+
+function makeMessageId(): string {
+  return `m_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`
+}
+
+function isLeadRole(sender: unknown): boolean {
+  const normalized = String(sender || '').trim().toUpperCase()
+  return normalized === 'TL' || normalized === 'PM'
+}
+
+function getDeletePin(): string {
+  const envPin = getEnv('DELETE_PIN')
+  if (envPin && /^\d{3}$/.test(envPin)) return envPin
+  return '123'
+}
+
+function verifyDeleteAuth(sender: unknown, pin: unknown): { ok: true } | { ok: false; status: 400 | 401 | 403; error: string } {
+  if (!isLeadRole(sender)) {
+    return { ok: false, status: 403, error: 'Only TL and PM can delete messages' }
+  }
+  const supplied = String(pin ?? '').trim()
+  if (!/^\d{3}$/.test(supplied)) {
+    return { ok: false, status: 400, error: 'PIN must be a 3-digit number' }
+  }
+  const expected = getDeletePin()
+  const a = Buffer.from(supplied, 'utf8')
+  const b = Buffer.from(expected, 'utf8')
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return { ok: false, status: 401, error: 'Incorrect 3-digit PIN' }
+  }
+  return { ok: true }
 }
 
 function parseRedisList<T>(items: unknown[]): T[] {
@@ -274,6 +307,7 @@ const handleChatSave = async (c: any) => {
   }
 
   const msg: Record<string, any> = {
+    id: makeMessageId(),
     text: body.text,
     sender: body.sender || 'Anonymous',
     timestamp: Date.now(),
@@ -292,6 +326,83 @@ const handleChatSave = async (c: any) => {
 }
 app.post('/api/chat', handleChatSave)
 app.put('/api/chat', handleChatSave)
+
+app.delete('/api/chat', async (c) => {
+  const body = await c.req.json().catch(() => ({}))
+  const nodeId = c.req.query('nodeId') || body?.nodeId
+  const messageId = body?.messageId
+  const timestamp = body?.timestamp
+  const fileId = body?.fileId
+  const text = body?.text
+  const sender = body?.sender ?? c.req.header('x-sender')
+  const pin = body?.pin ?? c.req.header('x-delete-pin')
+
+  if (!nodeId) {
+    return c.json({ ok: false, error: 'Missing nodeId' }, 400)
+  }
+
+  const auth = verifyDeleteAuth(sender, pin)
+  if (!auth.ok) {
+    return c.json({ ok: false, error: auth.error }, auth.status)
+  }
+
+  const redis = getRedis()
+  const rawMessages = await redis.lrange(`chat:${nodeId}`, 0, -1)
+  const messages = parseRedisList<Record<string, any>>(rawMessages)
+
+  const matchIdx = messages.findIndex((m) => {
+    if (messageId && m.id === messageId) return true
+    if (fileId && m.fileId === fileId) return true
+    if (
+      !messageId &&
+      timestamp !== undefined &&
+      Number(m.timestamp) === Number(timestamp) &&
+      (text === undefined || String(m.text ?? '') === String(text))
+    ) {
+      return true
+    }
+    return false
+  })
+
+  if (matchIdx === -1) {
+    return c.json({ ok: false, error: 'Message not found' }, 404)
+  }
+
+  const target = messages[matchIdx]
+
+  // If the deleted chat message has a Backblaze B2 attachment, delete the file too
+  if (target?.fileId) {
+    const rawFiles = await redis.lrange(`files:${nodeId}`, 0, -1)
+    const files = parseRedisList<FileMetadata>(rawFiles)
+    const targetFile = files.find((f) => f.fileId === target.fileId)
+    if (targetFile) {
+      await deleteB2Object(targetFile.key)
+      const remainingFiles = files.filter((f) => f.fileId !== target.fileId)
+      await redis.del(`files:${nodeId}`)
+      if (remainingFiles.length > 0) {
+        await redis.rpush(
+          `files:${nodeId}`,
+          ...remainingFiles.map((f) => JSON.stringify(f))
+        )
+      }
+    }
+  }
+
+  const remainingMessages = messages.filter((_, i) => i !== matchIdx)
+  await redis.del(`chat:${nodeId}`)
+  if (remainingMessages.length > 0) {
+    await redis.rpush(
+      `chat:${nodeId}`,
+      ...remainingMessages.map((m) => JSON.stringify(m))
+    )
+  }
+
+  return c.json({
+    ok: true,
+    deletedMessageId: target?.id || null,
+    deletedFileId: target?.fileId || null,
+  })
+})
 
 // --- Schedule API ---
 app.get('/api/schedule', async (c) => {
@@ -481,6 +592,7 @@ app.post('/api/files', async (c) => {
   }
 
   const chatMessage = {
+    id: makeMessageId(),
     type: 'file',
     fileId,
     fileName,
@@ -549,9 +661,17 @@ app.get('/api/files/:nodeId/:fileId/url', async (c) => {
 app.delete('/api/files/:nodeId/:fileId', async (c) => {
   const nodeId = c.req.param('nodeId')
   const fileId = c.req.param('fileId')
+  const body = await c.req.json().catch(() => ({}))
+  const sender = body?.sender ?? c.req.header('x-sender') ?? c.req.query('sender')
+  const pin = body?.pin ?? c.req.header('x-delete-pin') ?? c.req.query('pin')
 
   if (!nodeId || !fileId) {
     return c.json({ ok: false, error: 'Missing nodeId or fileId' }, 400)
+  }
+
+  const auth = verifyDeleteAuth(sender, pin)
+  if (!auth.ok) {
+    return c.json({ ok: false, error: auth.error }, auth.status)
   }
 
   const redis = getRedis()
