@@ -325,6 +325,47 @@
             background: rgba(148, 163, 184, 0.38);
             border: none;
         }
+        #notify-row {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin: 6px 10px 10px;
+        }
+        #notify-message-input {
+            flex: 1;
+            min-width: 0;
+            border: none;
+            outline: none;
+            border-radius: 10px;
+            padding: 8px 10px;
+            font-size: 12.5px;
+            color: #1e293b;
+            background: var(--neu-surface);
+            box-shadow: inset 2px 2px 5px var(--neu-shadow-dark), inset -2px -2px 5px var(--neu-shadow-light);
+        }
+        #notify-message-input::placeholder {
+            color: #94a3b8;
+        }
+        #btn-send-notify {
+            flex-shrink: 0;
+            border: none;
+            border-radius: 10px;
+            padding: 8px 12px;
+            font-size: 12px;
+            font-weight: 700;
+            color: #ffffff;
+            background: linear-gradient(145deg, var(--bg-blue-light), var(--bg-blue-dark));
+            box-shadow: 2px 2px 6px var(--neu-shadow-dark), -2px -2px 5px var(--neu-shadow-light);
+            cursor: pointer;
+            transition: opacity 0.15s ease, transform 0.1s ease;
+        }
+        #btn-send-notify:active {
+            transform: scale(0.97);
+        }
+        #btn-send-notify:disabled {
+            opacity: 0.6;
+            cursor: default;
+        }
         #floating-schedule.collapsed {
             width: auto;
             min-width: 190px;
@@ -1016,6 +1057,14 @@
                 <span>Project Info</span>
             </div>
             <div id="project-info-content" contenteditable="true" onblur="saveSchedule()"></div>
+            <div class="schedule-divider"></div>
+            <div class="schedule-section-label">
+                <span>Send Notification</span>
+            </div>
+            <div id="notify-row">
+                <input id="notify-message-input" type="text" placeholder="Type note to email..." onkeypress="if(event.key==='Enter') sendCustomNotification()" />
+                <button id="btn-send-notify" onclick="sendCustomNotification()">Send</button>
+            </div>
         </div>
     </div>
 
@@ -2446,6 +2495,48 @@ window.addEventListener("orientationchange", () => {
         }
     });
 });
+
+async function sendCustomNotification() {
+    const input = document.getElementById("notify-message-input");
+    const btn = document.getElementById("btn-send-notify");
+    const message = (input?.value || "").trim();
+    if (!message) {
+        showToast("Type a notification message first");
+        if (input) input.focus();
+        return;
+    }
+
+    const projectName = getActiveRootName() || "Project";
+    if (btn) {
+        btn.disabled = true;
+        btn.textContent = "Sending...";
+    }
+
+    try {
+        const res = await fetch("/api/notify", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                projectId: activeRootId || "project",
+                projectName,
+                actor: getCurrentSender(),
+                message
+            })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) throw new Error(data.error || "Failed to send notification");
+        input.value = "";
+        showToast(data.emailed ? "Notification email sent" : "Email env vars not set on server");
+    } catch (err) {
+        console.error("Notify error:", err);
+        showToast(err?.message || "Failed to send notification");
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.textContent = "Send";
+        }
+    }
+}
 </script>
 </body>
 </html>
